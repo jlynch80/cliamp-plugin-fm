@@ -116,6 +116,7 @@ type receiver struct {
 	gain    float32
 	signal  signal
 	// broadcast FM
+	weak  *weakFilter
 	mode  string // stereo mode
 	side  *stereo
 	left  tail
@@ -139,7 +140,7 @@ func newReceiver(weather bool) *receiver {
 		}
 		r.audio = fir[float32]{h: h, dec: 1}
 	} else {
-		r.side = newStereo(r.audio.h)
+		r.side, r.weak = newStereo(r.audio.h), newWeakFilter()
 	}
 	return r
 }
@@ -157,6 +158,7 @@ func (r *receiver) process(iq []byte) (pcm []byte, mpx []float32) {
 	x := iqToComplex(iq)
 	r.shift.mix(x, tuneAbove, iqRate)
 	x = r.channel.run(x, dotC)
+	var mono []float32
 	if r.weather {
 		r.afc.mix(x, -r.offset, mpxRate)
 		x = r.narrow.run(x, dotC)
@@ -164,11 +166,12 @@ func (r *receiver) process(iq []byte) (pcm []byte, mpx []float32) {
 		mpx = r.disc.run(x, 24000)
 		// The crystal error is some kHz at 162 MHz. Follow the mean frequency.
 		r.offset = max(-6000, min(6000, r.offset+0.1*mean(mpx)))
+		mono = mpx
 	} else {
 		r.signal.run(x)
-		mpx = r.disc.run(x, mpxRate)
+		mpx, mono = r.weak.run(x, &r.disc, r.signal.db())
 	}
-	a := r.audio.run(mpx, dotR)
+	a := r.audio.run(mono, dotR)
 	pcm = make([]byte, 0, 2*channels(r.weather)*len(a))
 	if r.weather {
 		for _, v := range a {

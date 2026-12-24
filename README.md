@@ -34,6 +34,7 @@ You need cliamp 3.1, the `rtl-sdr` package and Go 1.26 or later to build.
 - `Alt+Up` and `Alt+Down` change the frequency. Use them in the playlist view.
 - The sound is stereo if the station sends stereo. A weak station changes smoothly toward mono, because stereo has more noise.
 - The line below the station name shows the signal strength and the stereo width, for example `14 DB STEREO 70%` or `6 DB MONO`.
+- A weak station automatically gets a narrower filter, which reduces the noise. The filter follows the volume, because loud music needs a wide channel.
 - The song text and the station name come from the radio signal (RDS). A weak station needs more time.
 
 | Command | Effect |
