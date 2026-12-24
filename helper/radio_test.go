@@ -40,7 +40,8 @@ func post(t *testing.T, url string) (int, map[string]any) {
 	return resp.StatusCode, out
 }
 
-func listen(t *testing.T, url string, seconds float64) (rate int, audio []float64) {
+// listen returns the left and the right channel. They are the same in mono.
+func listen(t *testing.T, url string, seconds float64) (rate int, left, right []float64) {
 	t.Helper()
 	resp, err := http.Get(url)
 	if err != nil {
@@ -52,14 +53,16 @@ func listen(t *testing.T, url string, seconds float64) (rate int, audio []float6
 		t.Fatalf("status %d, header %q, error %v", resp.StatusCode, head, err)
 	}
 	rate = int(binary.LittleEndian.Uint32(head[24:]))
-	b := make([]byte, 2*int(seconds*float64(rate)))
+	count := int(head[22])
+	b := make([]byte, 2*count*int(seconds*float64(rate)))
 	if _, err := io.ReadFull(resp.Body, b); err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < len(b); i += 2 {
-		audio = append(audio, float64(int16(binary.LittleEndian.Uint16(b[i:])))/32768)
+	for i := 0; i < len(b); i += 2 * count {
+		sample := func(at int) float64 { return float64(int16(binary.LittleEndian.Uint16(b[at:]))) / 32768 }
+		left, right = append(left, sample(i)), append(right, sample(i+2*count-2))
 	}
-	return rate, audio
+	return rate, left, right
 }
 
 // tone returns the amplitude of one frequency, and the RMS of all the rest.
@@ -87,7 +90,7 @@ func TestAudio(t *testing.T) {
 		t.Run(tt.freq, func(t *testing.T) {
 			t.Parallel()
 			_, url := testRadio(t)
-			rate, x := listen(t, url+"/stream/"+tt.freq+".wav", 2)
+			rate, x, _ := listen(t, url+"/stream/"+tt.freq+".wav", 2)
 			amp, rest := tone(x[len(x)/2:], tt.hz, float64(rate))
 			t.Logf("rate %d, tone %.3f, noise %.4f", rate, amp, rest)
 			if rate != tt.rate || amp < tt.min || rest > amp/10 {

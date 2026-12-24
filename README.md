@@ -32,6 +32,8 @@ You need cliamp 3.1, the `rtl-sdr` package and Go 1.26 or later to build.
 - **Scan for stations** finds the stations in approximately 12 seconds. It stops the radio.
 - `Ctrl+F` finds a station by name or plays a frequency, for example `101.1`.
 - `Alt+Up` and `Alt+Down` change the frequency. Use them in the playlist view.
+- The sound is stereo if the station sends stereo. A weak station changes smoothly toward mono, because stereo has more noise.
+- The line below the station name shows `STEREO`, `MONO`, or the stereo width of a weaker station, for example `STEREO 70%`.
 - The song text and the station name come from the radio signal (RDS). A weak station needs more time.
 
 | Command | Effect |
@@ -43,10 +45,20 @@ You need cliamp 3.1, the `rtl-sdr` package and Go 1.26 or later to build.
 | `cliamp plugins call fm remove 96.9` | Remove a station |
 | `cliamp plugins call fm stations` | List the stations |
 
+## Settings
+
+Run `cliamp setup plugins.fm`, or add the settings to `~/.config/cliamp/config.toml`:
+
+```toml
+[plugins.fm]
+stereo = "auto" # auto, on (always full stereo) or off (mono)
+gain = "49.6"   # tuner gain in dB
+```
+
 ## Limits
 
 - The channels and the sound correction are for the USA.
-- The sound is mono.
+- Weather radio is mono.
 - Only 1 program can use the adapter at a time.
 
 ## Test

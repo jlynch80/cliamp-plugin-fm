@@ -55,3 +55,11 @@ func TestSearchAndOrder(t *testing.T) {
 		t.Errorf("%+v", x)
 	}
 }
+
+func TestStereoLabel(t *testing.T) {
+	for width, want := range map[int]string{0: "Mono", 4: "Mono", 5: "Stereo 10%", 73: "Stereo 70%", 94: "Stereo 90%", 95: "Stereo", 100: "Stereo"} {
+		if got := stereoLabel(width); got != want {
+			t.Errorf("%d: %q", width, got)
+		}
+	}
+}

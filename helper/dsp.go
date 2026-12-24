@@ -104,7 +104,8 @@ func iqToComplex(b []byte) []complex64 {
 	return out
 }
 
-// receiver converts adapter samples to mono audio for one station.
+// receiver converts adapter samples to audio for one station: stereo for
+// broadcast FM, mono for weather radio.
 type receiver struct {
 	weather bool
 	rate    int // audio rate
@@ -114,7 +115,10 @@ type receiver struct {
 	audio   fir[float32]
 	gain    float32
 	// broadcast FM
-	deemph, dcIn, dcOut float32
+	mode  string // stereo mode
+	side  *stereo
+	left  tail
+	right tail
 	// weather radio
 	narrow fir[complex64]
 	afc    osc
@@ -122,7 +126,7 @@ type receiver struct {
 }
 
 func newReceiver(weather bool) *receiver {
-	r := &receiver{weather: weather, rate: 48000, gain: 0.8 / 75000,
+	r := &receiver{weather: weather, rate: 48000, gain: 0.8 / 75000, mode: stereoAuto,
 		channel: fir[complex64]{h: lowpass(100000, iqRate, 64), dec: iqRate / mpxRate},
 		audio:   fir[float32]{h: lowpass(16500, mpxRate, 241), dec: 5}}
 	if weather {
@@ -133,11 +137,21 @@ func newReceiver(weather bool) *receiver {
 			h[i] -= low[i]
 		}
 		r.audio = fir[float32]{h: h, dec: 1}
+	} else {
+		r.side = newStereo(r.audio.h)
 	}
 	return r
 }
 
-// process returns 16-bit mono audio, and the full FM signal of a broadcast station.
+// channels returns the number of audio channels.
+func channels(weather bool) int {
+	if weather {
+		return 1
+	}
+	return 2
+}
+
+// process returns 16-bit audio, and the full FM signal of a broadcast station.
 func (r *receiver) process(iq []byte) (pcm []byte, mpx []float32) {
 	x := iqToComplex(iq)
 	r.shift.mix(x, tuneAbove, iqRate)
@@ -152,19 +166,35 @@ func (r *receiver) process(iq []byte) (pcm []byte, mpx []float32) {
 		mpx = r.disc.run(x, mpxRate)
 	}
 	a := r.audio.run(mpx, dotR)
-	pcm = make([]byte, 2*len(a))
-	for i, v := range a {
-		v *= r.gain
-		if !r.weather {
-			r.deemph += deemphasis * (v - r.deemph)
-			r.dcOut = r.deemph - r.dcIn + 0.999*r.dcOut
-			r.dcIn = r.deemph
-			v = r.dcOut
+	pcm = make([]byte, 0, 2*channels(r.weather)*len(a))
+	if r.weather {
+		for _, v := range a {
+			pcm = appendSample(pcm, v*r.gain)
 		}
-		s := int16(max(-1, min(1, v)) * 32000)
-		pcm[2*i], pcm[2*i+1] = byte(s), byte(s>>8)
+		return pcm, mpx
+	}
+	side := r.side.run(mpx, r.mode)
+	for i, v := range a {
+		d := r.side.blend(side[i])
+		pcm = appendSample(pcm, r.left.run((v+d)*r.gain))
+		pcm = appendSample(pcm, r.right.run((v-d)*r.gain))
 	}
 	return pcm, mpx
+}
+
+func appendSample(pcm []byte, v float32) []byte {
+	s := int16(max(-1, min(1, v)) * 32000)
+	return append(pcm, byte(s), byte(s>>8))
+}
+
+// tail corrects the treble of one channel and removes its constant level.
+type tail struct{ deemph, dcIn, dcOut float32 }
+
+func (t *tail) run(v float32) float32 {
+	t.deemph += deemphasis * (v - t.deemph)
+	t.dcOut = t.deemph - t.dcIn + 0.999*t.dcOut
+	t.dcIn = t.deemph
+	return t.dcOut
 }
 
 // The USA uses 75 microseconds for the treble correction.

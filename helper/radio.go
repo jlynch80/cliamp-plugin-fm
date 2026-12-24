@@ -129,6 +129,8 @@ type session struct {
 	title     string // song or program text from RDS
 	name      string // station name from RDS
 	swap      bool   // the station sends "title - artist"
+	stereo    string // stereo mode
+	width     int    // stereo width in percent
 }
 
 func (s *session) join() chan []byte {
@@ -173,12 +175,16 @@ func (s *session) run(first []byte) {
 	r := newReceiver(isWeather(s.freq))
 	buf, data := first, newRDS()
 	for {
+		s.mu.Lock()
+		r.mode = s.stereo
+		s.mu.Unlock()
 		pcm, mpx := r.process(buf)
 		s.send(pcm)
 		if !r.weather {
 			data.run(mpx)
 			s.mu.Lock()
 			s.title, s.name = data.blocks.info.song(s.swap), data.blocks.info.station()
+			s.width = int(math.Round(100 * float64(r.side.width)))
 			s.mu.Unlock()
 		}
 		if _, err := io.ReadFull(s.cap.out, buf); err != nil {
@@ -267,7 +273,7 @@ func (r *radio) tune(freq int) (*session, error) {
 		c.stop()
 		return nil, c.failure()
 	}
-	s := &session{freq: freq, rate: 48000, cap: c, lastUse: time.Now(),
+	s := &session{freq: freq, rate: 48000, stereo: stereoAuto, cap: c, lastUse: time.Now(),
 		done: make(chan struct{}), replaced: make(chan struct{}), listeners: map[chan []byte]bool{}}
 	if isWeather(freq) {
 		s.rate = 24000

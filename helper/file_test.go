@@ -1,9 +1,13 @@
 package main
 
 import (
+	"encoding/binary"
 	"io"
+	"math"
 	"os"
+	"slices"
 	"testing"
+	"time"
 )
 
 // TestRecording decodes a recording from rtl_sdr: set CLIAMP_FM_IQ to a file
@@ -77,4 +81,46 @@ func rdsTextRaw(b ...byte) string {
 		}
 	}
 	return out
+}
+
+// TestRecordingStereo compares the stereo modes with a recording.
+func TestRecordingStereo(t *testing.T) {
+	path := os.Getenv("CLIAMP_FM_IQ")
+	if path == "" {
+		t.Skip("CLIAMP_FM_IQ is not set")
+	}
+	for _, mode := range []string{stereoAuto, stereoOn, stereoOff} {
+		f, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		r, buf := newReceiver(false), make([]byte, 96000)
+		r.mode = mode
+		var mid, side, noise, pilot, n float64
+		begin, speed := time.Now(), 0.0
+		var quiet []float64 // side level of each block: the lowest levels show the hiss
+		for i := 0; ; i++ {
+			if _, err := io.ReadFull(f, buf); err != nil {
+				break
+			}
+			pcm, mpx := r.process(buf)
+			if i == 40 {
+				noise, pilot = noiseAndPilot(mpx)
+			}
+			if i < 40 {
+				continue
+			}
+			speed = r.side.speed
+			before, count := side, n
+			for k := 0; k+3 < len(pcm); k += 4 {
+				a, b := float64(int16(binary.LittleEndian.Uint16(pcm[k:]))), float64(int16(binary.LittleEndian.Uint16(pcm[k+2:])))
+				mid, side, n = mid+(a+b)*(a+b)/4, side+(a-b)*(a-b)/4, n+1
+			}
+			quiet = append(quiet, 10*math.Log10((side-before)/(n-count)/32768/32768+1e-12))
+		}
+		slices.Sort(quiet)
+		db := func(x float64) float64 { return 10 * math.Log10(x/n/32768/32768+1e-12) }
+		t.Logf("%-4s width %.2f, mid %.1f dB, side %.1f dB, hiss below %.1f dB, noise %.0f, pilot %.0f at %.2f Hz, %.1f s", mode, r.side.width, db(mid), db(side), quiet[len(quiet)/50], noise, pilot, speed*mpxRate/2/math.Pi, time.Since(begin).Seconds())
+	}
 }

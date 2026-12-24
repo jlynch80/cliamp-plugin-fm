@@ -32,8 +32,8 @@ func handle(method string, params json.RawMessage) (any, error) {
 	case "key":
 		return nil, key(params)
 	case "playback.state": // once each second while music plays
-		if ticks++; ticks%5 == 0 {
-			return nil, learnName()
+		if ticks++; ticks%2 == 0 {
+			return nil, follow()
 		}
 		return nil, nil
 	case "timer":
@@ -114,7 +114,7 @@ func provide(method string, params json.RawMessage) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := request("post", s.tunePath(f), nil); err != nil {
+		if err := request("post", s.tunePath(f, stereoMode()), nil); err != nil {
 			return nil, err
 		}
 		return map[string]string{"url": server + "/stream/" + f + ".wav"}, nil
@@ -213,6 +213,15 @@ func request(method, path string, out any) error {
 	return json.Unmarshal([]byte(reply.Body), out)
 }
 
+// stereoMode returns the stereo setting: auto, on or off.
+func stereoMode() string {
+	var cfg map[string]string
+	if cliamp.Call("config", nil, &cfg) != nil {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(cfg["stereo"]))
+}
+
 func start() error {
 	var cfg map[string]string
 	if err := cliamp.Call("config", nil, &cfg); err != nil {
@@ -242,18 +251,11 @@ func playing() string {
 	return f
 }
 
-// learnName saves the station name from the radio signal.
-func learnName() error {
+// follow shows if the sound is stereo, and saves the station name from the
+// radio signal.
+func follow() error {
 	f := playing()
 	if f == "" {
-		return nil
-	}
-	s, err := load()
-	if err != nil {
-		return err
-	}
-	st, listed := s[f]
-	if !listed {
 		return nil
 	}
 	var reply struct {
@@ -263,11 +265,29 @@ func learnName() error {
 	if cliamp.Call("http.get", map[string]string{"url": server + "/status"}, &reply) != nil || reply.Status != 200 {
 		return nil // the radio stopped a moment ago
 	}
-	var now struct{ Freq, Name string }
+	var now struct {
+		Freq, Name string
+		Stereo     int // width in percent
+	}
 	if err := json.Unmarshal([]byte(reply.Body), &now); err != nil {
 		return err
 	}
-	if now.Freq != f || now.Name == "" || now.Name == st.Auto {
+	if now.Freq != f {
+		return nil
+	}
+	format := map[string]any{"codec": stereoLabel(now.Stereo), "sample_rate": 48000}
+	if isWeather(khz(f)) {
+		format["sample_rate"] = 24000
+	}
+	if err := cliamp.Call("player.set_stream_format", format, nil); err != nil {
+		return err
+	}
+	s, err := load()
+	if err != nil {
+		return err
+	}
+	st, listed := s[f]
+	if !listed || now.Name == "" || now.Name == st.Auto {
 		return nil
 	}
 	st.Auto = now.Name
@@ -392,7 +412,7 @@ func command(name string, args []string) (any, error) {
 			return nil, err
 		}
 		if playing() == f {
-			if err := request("post", s.tunePath(f), nil); err != nil {
+			if err := request("post", s.tunePath(f, stereoMode()), nil); err != nil {
 				return nil, err
 			}
 		}

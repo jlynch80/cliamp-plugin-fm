@@ -39,6 +39,12 @@ func (r *radio) handler(addr string) http.Handler {
 			if s, err = r.tune(freq); err == nil {
 				s.mu.Lock()
 				s.swap = q.URL.Query().Get("swap") == "1"
+				switch m := q.URL.Query().Get("stereo"); m {
+				case stereoOn, stereoOff:
+					s.stereo = m
+				default:
+					s.stereo = stereoAuto
+				}
 				s.mu.Unlock()
 			}
 		}
@@ -52,7 +58,7 @@ func (r *radio) handler(addr string) http.Handler {
 		out := map[string]any{"playing": false, "scanning": r.scanning()}
 		if s := r.current(); s != nil && s.alive() {
 			s.mu.Lock()
-			out["playing"], out["freq"], out["title"], out["name"], out["listeners"] = true, freqName(s.freq), s.title, s.name, len(s.listeners)
+			out["playing"], out["freq"], out["title"], out["name"], out["listeners"], out["stereo"] = true, freqName(s.freq), s.title, s.name, len(s.listeners), s.width
 			s.mu.Unlock()
 		}
 		reply(w, out)
@@ -73,16 +79,16 @@ func (r *radio) handler(addr string) http.Handler {
 	})
 }
 
-func wavHeader(rate int) []byte {
+func wavHeader(rate, channels int) []byte {
 	b := append([]byte("RIFF"), 0, 0, 0, 0x7f)
 	b = append(b, "WAVEfmt "...)
 	le := binary.LittleEndian
 	b = le.AppendUint32(b, 16)
 	b = le.AppendUint16(b, 1) // PCM
-	b = le.AppendUint16(b, 1) // mono
+	b = le.AppendUint16(b, uint16(channels))
 	b = le.AppendUint32(b, uint32(rate))
-	b = le.AppendUint32(b, uint32(rate*2))
-	b = le.AppendUint16(b, 2)
+	b = le.AppendUint32(b, uint32(rate*2*channels))
+	b = le.AppendUint16(b, uint16(2*channels))
 	b = le.AppendUint16(b, 16)
 	b = append(b, "data"...)
 	return le.AppendUint32(b, 0x7effff00)
@@ -160,7 +166,8 @@ func (r *radio) stream(w http.ResponseWriter, q *http.Request) {
 		rc.SetWriteDeadline(time.Now().Add(20 * time.Second))
 		return out.write(b) == nil && rc.Flush() == nil
 	}
-	if !send(wavHeader(s.rate)) {
+	count := channels(isWeather(freq))
+	if !send(wavHeader(s.rate, count)) {
 		return
 	}
 	for {
@@ -172,7 +179,7 @@ func (r *radio) stream(w http.ResponseWriter, q *http.Request) {
 		case <-s.replaced:
 			// The player closes this stream when the next station starts. An
 			// early end could make it reconnect and take the adapter back.
-			quiet := make([]byte, s.rate/5)
+			quiet := make([]byte, s.rate/5*count)
 			for end := time.Now().Add(silenceFor); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
 				if !send(quiet) {
 					return

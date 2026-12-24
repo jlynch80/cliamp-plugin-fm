@@ -126,9 +126,26 @@ func (s stations) search(query string) []track {
 	})
 }
 
-func (s stations) tunePath(freq string) string {
+func (s stations) tunePath(freq, stereo string) string {
+	path := "/tune?freq=" + freq
 	if s[freq].Swap {
-		return "/tune?swap=1&freq=" + freq
+		path += "&swap=1"
 	}
-	return "/tune?freq=" + freq
+	if stereo == "on" || stereo == "off" {
+		path += "&stereo=" + stereo
+	}
+	return path
+}
+
+// stereoLabel describes the stereo width in steps of 10 percent, so that small
+// changes of the signal do not change the display.
+func stereoLabel(width int) string {
+	switch step := (width + 5) / 10 * 10; {
+	case step <= 0:
+		return "Mono"
+	case step >= 100:
+		return "Stereo"
+	default:
+		return fmt.Sprintf("Stereo %d%%", step)
+	}
 }

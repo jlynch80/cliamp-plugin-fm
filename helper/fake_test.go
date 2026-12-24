@@ -12,7 +12,7 @@ import (
 )
 
 // The test binary also acts as rtl_sdr. It makes adapter samples for a small
-// radio band: 96.9 stereo with RDS, 101.1 mono and weak, 162.400 weather.
+// radio band: 96.9 stereo with RDS (1000 Hz left, 1500 Hz right), 101.1 mono and weak, 162.400 weather.
 func TestMain(m *testing.M) {
 	if mode := os.Getenv("FAKE_RTL"); mode != "" {
 		fakeRTL(mode)
@@ -41,7 +41,8 @@ func fakeBand() []*fakeStation {
 	}
 	return []*fakeStation{
 		{hz: 96.9e6, amp: amp, signal: func(t float64) float64 {
-			return 30000*math.Sin(tau*1000*t) + 6750*math.Sin(tau*19000*t) + 3000*rdsWave(bits, t)
+			l, r := 60000*math.Sin(tau*1000*t), 60000*math.Sin(tau*1500*t)
+			return (l+r)/2 + (l-r)/2*math.Sin(tau*38000*t) + 6750*math.Sin(tau*19000*t) + 3000*rdsWave(bits, t)
 		}},
 		{hz: 101.1e6, amp: 12, signal: func(t float64) float64 { return 40000 * math.Sin(tau*400*t) }},
 		{hz: 162.397e6, amp: 25, signal: func(t float64) float64 { return 3000 * math.Sin(tau*1000*t) }},
