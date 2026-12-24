@@ -53,6 +53,10 @@ You need cliamp 3.1, the `rtl-sdr` package and Go 1.26 or later to build.
 
 Run `go test ./...` in `helper/` and in `fm/`. The tests make their own radio signal, so they do not need the adapter.
 
+## License
+
+MIT. See `LICENSE`.
+
 ## Credits
 
 `fm/sdk/` is the Go plugin SDK from [cliamp](https://github.com/bjarneo/cliamp) (MIT license, see `fm/sdk/LICENSE`).
