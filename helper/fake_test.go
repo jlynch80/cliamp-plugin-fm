@@ -39,13 +39,24 @@ func fakeBand() []*fakeStation {
 	if v, err := strconv.ParseFloat(os.Getenv("FAKE_AMP"), 64); err == nil {
 		amp = v
 	}
+	weather := func(t float64) float64 { return 3000 * math.Sin(tau*1000*t) }
+	if at, err := strconv.ParseFloat(os.Getenv("FAKE_ALERT"), 64); err == nil {
+		now := time.Now().UTC()
+		x := sameMessage(fmt.Sprintf("ZCZC-WXR-TOR-040109+0045-%03d%s-KTST/NWS-", now.YearDay(), now.Format("1504")))
+		weather = func(t float64) float64 {
+			if i := int((t - at) * sameRate); i >= 0 && i < len(x) {
+				return 4000 * x[i]
+			}
+			return 1500 * math.Sin(tau*700*t)
+		}
+	}
 	return []*fakeStation{
 		{hz: 96.9e6, amp: amp, signal: func(t float64) float64 {
 			l, r := 60000*math.Sin(tau*1000*t), 60000*math.Sin(tau*1500*t)
 			return (l+r)/2 + (l-r)/2*math.Sin(tau*38000*t) + 6750*math.Sin(tau*19000*t) + 3000*rdsWave(bits, t)
 		}},
 		{hz: 101.1e6, amp: 12, signal: func(t float64) float64 { return 40000 * math.Sin(tau*400*t) }},
-		{hz: 162.397e6, amp: 25, signal: func(t float64) float64 { return 3000 * math.Sin(tau*1000*t) }},
+		{hz: 162.397e6, amp: 25, signal: weather},
 	}
 }
 

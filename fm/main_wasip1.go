@@ -48,7 +48,19 @@ func handle(method string, params json.RawMessage) (any, error) {
 			return nil, follow()
 		}
 		return nil, nil
+	case "app.start":
+		return nil, startAlerts()
 	case "timer":
+		var t struct{ ID string }
+		if err := json.Unmarshal(params, &t); err != nil {
+			return nil, err
+		}
+		if t.ID == "alerts" {
+			return nil, pollAlerts(true)
+		}
+		if t.ID == "seek" {
+			return nil, cliamp.Call("ipc.player.seek", map[string]any{"position": seekTo}, nil)
+		}
 		if f := pending; f != "" {
 			pending = ""
 			return nil, tune(f)
@@ -114,7 +126,7 @@ func provide(method string, params json.RawMessage) (any, error) {
 		case "stations":
 			return s.list(isFM), nil
 		case "weather":
-			return []track{s.track(weatherFreq)}, nil
+			return []track{s.track(weatherChannel())}, nil
 		case "scan":
 			return scan(s)
 		}
@@ -324,6 +336,11 @@ func follow() error {
 	if now.Freq != f {
 		return nil
 	}
+	if isWeather(khz(f)) && alertMode != "on" && alertMode != "notify" {
+		if err := pollAlerts(false); err != nil {
+			return err
+		}
+	}
 	format := map[string]any{"codec": formatLabel(now.Signal, now.Stereo, now.Recording.Active, now.Behind), "sample_rate": 48000}
 	if isWeather(khz(f)) {
 		format["sample_rate"] = 24000
@@ -478,6 +495,9 @@ func command(name string, args []string) (any, error) {
 	s, err := load()
 	if err != nil {
 		return nil, err
+	}
+	if name == "alerts" {
+		return alertCommand(args)
 	}
 	if name == "signal" {
 		now, ok := status()

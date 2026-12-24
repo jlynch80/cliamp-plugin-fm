@@ -2,12 +2,12 @@
   "abi": 1,
   "id": "fm",
   "name": "FM Radio",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Listen to FM and NOAA weather radio with an RTL-SDR USB adapter",
-  "permissions": ["provider", "control", "exec", "http", "keymap"],
+  "permissions": ["provider", "control", "exec", "http", "keymap", "notify"],
   "provider": {"features": ["resolve", "search", "favorite"]},
-  "events": ["playback.state", "playback.stop", "app.quit"],
-  "commands": ["ping", "tune", "add", "name", "remove", "swap", "signal", "record", "rewind", "forward", "live", "stations"],
+  "events": ["app.start", "playback.state", "playback.stop", "app.quit"],
+  "commands": ["ping", "tune", "add", "name", "remove", "swap", "signal", "record", "rewind", "forward", "live", "alerts", "stations"],
   "keys": {"alt+up": "FM: frequency up", "alt+down": "FM: frequency down", "alt+left": "FM: back 15 seconds", "alt+right": "FM: forward 15 seconds", "alt+s": "FM: start or stop a recording"},
-  "fields": [{"key": "gain", "label": "Tuner gain in dB"}, {"key": "stereo", "label": "Stereo: auto, on or off"}, {"key": "recordings", "label": "Folder for recordings"}]
+  "fields": [{"key": "gain", "label": "Tuner gain in dB"}, {"key": "stereo", "label": "Stereo: auto, on or off"}, {"key": "recordings", "label": "Folder for recordings"}, {"key": "weather", "label": "NOAA weather channel in MHz"}, {"key": "counties", "label": "Counties for weather alerts"}]
 }

@@ -120,6 +120,21 @@ func (r *radio) handler(addr string) http.Handler {
 		reply(w, r.scanStatus())
 	})
 	mux.HandleFunc("GET /scan", func(w http.ResponseWriter, _ *http.Request) { reply(w, r.scanStatus()) })
+	mux.HandleFunc("GET /alerts", func(w http.ResponseWriter, q *http.Request) {
+		if v := q.URL.Query().Get("watch"); v != "" {
+			freq, err := parseFreq(v)
+			if err != nil || !isWeather(freq) {
+				replyError(w, http.StatusBadRequest, errors.New("the weather channel must be from 162.4 to 162.55"))
+				return
+			}
+			r.watchWeather(freq)
+		}
+		reply(w, r.alertStatus())
+	})
+	mux.HandleFunc("POST /alerts/test", func(w http.ResponseWriter, _ *http.Request) {
+		r.testAlert()
+		reply(w, r.alertStatus())
+	})
 	mux.HandleFunc("GET /stream/{file}", r.stream)
 	return http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 		// Web pages must not control the radio.
@@ -257,11 +272,16 @@ func (r *radio) watch(quitAfter time.Duration) {
 	for range time.Tick(time.Second) {
 		if s := r.current(); s != nil && (s.idle(releaseAfter) || !s.alive()) {
 			r.tuneMu.Lock()
-			if r.current() == s && (s.idle(releaseAfter) || !s.alive()) {
+			if r.current() == s && s.alive() && s.idle(releaseAfter) && s.freq == r.watched() {
+				s.mu.Lock()
+				s.keep(false)
+				s.mu.Unlock()
+			} else if r.current() == s && (s.idle(releaseAfter) || !s.alive()) {
 				r.release()
 			}
 			r.tuneMu.Unlock()
 		}
+		r.keepWatch()
 		r.mu.Lock()
 		quit := r.cur == nil && !r.scan.Running && time.Since(r.used) > quitAfter
 		r.mu.Unlock()

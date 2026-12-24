@@ -137,6 +137,7 @@ type session struct {
 	stereo    string  // stereo mode
 	width     int     // stereo width in percent
 	signal    float64 // in dB
+	same      *sameDecoder
 }
 
 func (s *session) join() chan []byte {
@@ -203,6 +204,9 @@ func (s *session) run(first []byte) {
 		s.mu.Lock()
 		s.signal = math.Round(10*r.signal.db()) / 10
 		s.mu.Unlock()
+		if s.same != nil {
+			s.same.run(mpx)
+		}
 		if !r.weather {
 			data.run(mpx)
 			s.mu.Lock()
@@ -251,6 +255,7 @@ type radio struct {
 	rec    *recording // the last one
 	scan   scanState
 	used   time.Time
+	alerts alerts
 }
 
 func (r *radio) current() *session {
@@ -278,6 +283,11 @@ func (r *radio) release() {
 func (r *radio) tune(freq int) (*session, error) {
 	r.tuneMu.Lock()
 	defer r.tuneMu.Unlock()
+	return r.tuneLocked(freq, false)
+}
+
+// tuneLocked needs tuneMu. quiet is for a watch: it keeps less sound.
+func (r *radio) tuneLocked(freq int, quiet bool) (*session, error) {
 	if s := r.current(); s != nil && s.freq == freq && s.alive() {
 		s.mu.Lock()
 		s.lastUse = time.Now()
@@ -304,7 +314,14 @@ func (r *radio) tune(freq int) (*session, error) {
 	if isWeather(freq) {
 		s.rate = 24000
 	}
-	s.line = newTimeline(s.rate, channels(isWeather(freq)))
+	if quiet {
+		s.line = shortTimeline(s.rate, channels(isWeather(freq)))
+	} else {
+		s.line = newTimeline(s.rate, channels(isWeather(freq)))
+	}
+	if isWeather(freq) {
+		s.same = newSAME(r.addAlert, r.endAlert)
+	}
 	r.mu.Lock()
 	r.cur = s
 	r.mu.Unlock()

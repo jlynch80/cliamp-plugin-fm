@@ -51,6 +51,11 @@ You need cliamp 3.1, the `rtl-sdr` package and Go 1.26 or later to build.
 | `cliamp plugins call fm live` | Go to the live sound |
 | `cliamp plugins call fm record` | Start or stop a recording |
 | `cliamp plugins call fm record 60` | Record for 60 minutes |
+| `cliamp plugins call fm alerts on` | Interrupt the music for weather warnings |
+| `cliamp plugins call fm alerts notify` | Show the alerts, but do not interrupt the music |
+| `cliamp plugins call fm alerts off` | Stop the weather alerts |
+| `cliamp plugins call fm alerts` | Show the state and the last alerts |
+| `cliamp plugins call fm alerts test` | Test the alerts for 15 seconds |
 | `cliamp plugins call fm remove 96.9` | Remove a station |
 | `cliamp plugins call fm stations` | List the stations |
 
@@ -63,6 +68,8 @@ Run `cliamp setup plugins.fm`, or add the settings to `~/.config/cliamp/config.t
 stereo = "auto" # auto, on (always full stereo) or off (mono)
 gain = "49.6"   # tuner gain in dB
 recordings = "~/Music/FM Radio"
+weather = "162.4" # NOAA channel, from 162.4 to 162.55
+counties = ""     # for alerts, for example "048001, 048003". Empty: all
 ```
 
 A change of `gain` or `recordings` needs a restart of the helper: close cliamp and run `pkill cliamp-fm`.
@@ -74,6 +81,20 @@ The helper keeps the last 30 minutes of the station. You can pause the radio and
 - A change of station or a stop deletes the old sound.
 - The adapter stays in use during a pause, for a maximum of 30 minutes. A stop makes it free.
 - The sound is in a temporary file in `~/.cache/cliamp-fm`, with a maximum of 350 MB. Without sufficient disk space, the helper keeps 1 minute in memory.
+
+## Weather alerts
+
+**Warning: do not use this as your only source of alerts.** A weak signal, a closed cliamp or an adapter with other work stops it. Also use a weather radio or the alerts on your phone.
+
+NOAA stations send a digital message (SAME) before each alert. The helper reads it from the radio signal, without the internet. Switch the alerts on with `cliamp plugins call fm alerts on`. cliamp keeps this setting.
+
+- A warning shows a message and a desktop notification. It also changes your music to the weather radio, and then continues your music at the same position.
+- A watch or a statement shows a message and a notification only. A test of the station shows a message only.
+- If no music plays, cliamp shows the message and the notification, but makes no sound.
+- cliamp must be open. The adapter then stays on the weather channel, and other programs cannot use it.
+- **There are no alerts while you listen to FM,** because the adapter receives only 1 channel. The watch continues approximately 10 seconds after you stop FM.
+- To get alerts for your county only, find its code on [weather.gov/nwr/counties](https://www.weather.gov/nwr/counties) and set `counties`.
+- To check the reception, play the weather channel and look at the signal. The alerts need approximately 4 dB. Most stations send a weekly test, usually on Wednesday.
 
 ## Recordings
 

@@ -2,5 +2,5 @@
   "intro": "Listen to FM radio with an RTL-SDR USB adapter.",
   "needs": ["The rtl-sdr package", "The cliamp-fm program on your PATH", "allowed_binaries and allowed_private_addresses in config.toml. See the README"],
   "next": "Open FM Radio and select Scan for stations.",
-  "fields": {"gain": {"default": "49.6", "help": "Use 49.6 for a small indoor antenna. Use less near a strong station."}, "stereo": {"default": "auto", "help": "auto changes a weak station to mono, because stereo has more noise."}, "recordings": {"default": "~/Music/FM Radio", "help": "Start with / or ~/. A change needs a restart of cliamp-fm."}}
+  "fields": {"gain": {"default": "49.6", "help": "Use 49.6 for a small indoor antenna. Use less near a strong station."}, "stereo": {"default": "auto", "help": "auto changes a weak station to mono, because stereo has more noise."}, "recordings": {"default": "~/Music/FM Radio", "help": "Start with / or ~/. A change needs a restart of cliamp-fm."}, "weather": {"default": "162.4", "help": "The channel of the nearest station, from 162.4 to 162.55."}, "counties": {"default": "", "help": "SAME codes, for example 048001, 048003. Empty means all counties of the station."}}
 }

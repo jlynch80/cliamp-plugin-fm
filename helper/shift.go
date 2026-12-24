@@ -52,10 +52,51 @@ func newTimeline(rate, channels int) *timeline {
 		t.ring = f
 		return t
 	}
+	return shortTimeline(rate, channels)
+}
+
+// shortTimeline keeps the sound in memory only.
+func shortTimeline(rate, channels int) *timeline {
+	t := &timeline{frame: int64(2 * channels), second: int64(2 * channels * rate)}
 	t.size = t.bytes(shiftMemory)
 	t.ring = make(memory, t.size)
 	return t
 }
+
+// moveTo copies the newest sound to another timeline and closes this one.
+func (t *timeline) moveTo(to *timeline) error {
+	n := min(t.end, t.size, to.size)
+	b, err := t.read(t.end-n, n)
+	if err != nil {
+		to.ring.Close()
+		return err
+	}
+	to.end, to.titles = t.end-n, t.titles
+	if err := to.write(b); err != nil {
+		to.ring.Close()
+		return err
+	}
+	t.ring.Close()
+	return nil
+}
+
+// keep changes how much sound a session keeps. A watch without a listener
+// must not write to the disk for days. The caller holds the mutex.
+func (s *session) keep(long bool) {
+	if long == s.line.long() || !s.alive() {
+		return
+	}
+	count := channels(isWeather(s.freq))
+	to := shortTimeline(s.rate, count)
+	if long {
+		to = newTimeline(s.rate, count)
+	}
+	if s.line.moveTo(to) == nil {
+		s.line = to
+	}
+}
+
+func (t *timeline) long() bool { return t.size > t.bytes(shiftMemory) }
 
 // shiftFile makes a file without a name: the system deletes it when the
 // program closes it or ends.
@@ -153,6 +194,9 @@ type player struct {
 func (s *session) play() *player {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if isWeather(s.freq) {
+		s.keep(true)
+	}
 	p := &player{at: s.line.end, begin: time.Now()}
 	if s.paused {
 		p.at = s.line.limit(s.pausedAt)
