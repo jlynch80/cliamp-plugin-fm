@@ -63,3 +63,19 @@ func TestStereoLabel(t *testing.T) {
 		}
 	}
 }
+
+func TestSignalText(t *testing.T) {
+	for db := 0.0; db <= 40; db++ {
+		for width := 0; width <= 100; width++ {
+			if got := formatLabel(db, width); len(got) > 16 {
+				t.Fatalf("cliamp refuses %q", got)
+			}
+		}
+	}
+	if got := formatLabel(14.25, 73); got != "14 dB Stereo 70%" {
+		t.Error(got)
+	}
+	if got := signalReport("96.9", 14.25, 42); got != "96.9: signal 14.2 dB (fair), stereo 40%" {
+		t.Error(got)
+	}
+}

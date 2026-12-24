@@ -33,7 +33,7 @@ You need cliamp 3.1, the `rtl-sdr` package and Go 1.26 or later to build.
 - `Ctrl+F` finds a station by name or plays a frequency, for example `101.1`.
 - `Alt+Up` and `Alt+Down` change the frequency. Use them in the playlist view.
 - The sound is stereo if the station sends stereo. A weak station changes smoothly toward mono, because stereo has more noise.
-- The line below the station name shows `STEREO`, `MONO`, or the stereo width of a weaker station, for example `STEREO 70%`.
+- The line below the station name shows the signal strength and the stereo width, for example `14 DB STEREO 70%` or `6 DB MONO`.
 - The song text and the station name come from the radio signal (RDS). A weak station needs more time.
 
 | Command | Effect |
@@ -42,6 +42,7 @@ You need cliamp 3.1, the `rtl-sdr` package and Go 1.26 or later to build.
 | `cliamp plugins call fm add 96.9 My Station` | Save a station. A scan does not remove it. |
 | `cliamp plugins call fm name 96.9 My Station` | Change the name |
 | `cliamp plugins call fm swap 96.9` | Reverse the title and the artist |
+| `cliamp plugins call fm signal` | Show the signal strength in dB. Use it to position the antenna. |
 | `cliamp plugins call fm remove 96.9` | Remove a station |
 | `cliamp plugins call fm stations` | List the stations |
 
@@ -54,6 +55,21 @@ Run `cliamp setup plugins.fm`, or add the settings to `~/.config/cliamp/config.t
 stereo = "auto" # auto, on (always full stereo) or off (mono)
 gain = "49.6"   # tuner gain in dB
 ```
+
+## Signal strength
+
+The value is the ratio of the station to the noise. The volume of the music and the gain do not change it.
+
+| Signal | Meaning |
+|---|---|
+| Less than 2 dB | No signal |
+| 2 to 7 dB | Very weak: noise and interruptions |
+| 7 to 11 dB | Weak |
+| 11 to 16 dB | Fair |
+| 16 to 22 dB | Good |
+| More than 22 dB | Very good |
+
+To position the antenna, play a station, run `watch -n 1 cliamp plugins call fm signal`, and move the antenna slowly.
 
 ## Limits
 

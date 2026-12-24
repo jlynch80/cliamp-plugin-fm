@@ -58,7 +58,7 @@ func (r *radio) handler(addr string) http.Handler {
 		out := map[string]any{"playing": false, "scanning": r.scanning()}
 		if s := r.current(); s != nil && s.alive() {
 			s.mu.Lock()
-			out["playing"], out["freq"], out["title"], out["name"], out["listeners"], out["stereo"] = true, freqName(s.freq), s.title, s.name, len(s.listeners), s.width
+			out["playing"], out["freq"], out["title"], out["name"], out["listeners"], out["stereo"], out["signal"] = true, freqName(s.freq), s.title, s.name, len(s.listeners), s.width, s.signal
 			s.mu.Unlock()
 		}
 		reply(w, out)

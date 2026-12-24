@@ -114,6 +114,7 @@ type receiver struct {
 	disc    discriminator
 	audio   fir[float32]
 	gain    float32
+	signal  signal
 	// broadcast FM
 	mode  string // stereo mode
 	side  *stereo
@@ -159,10 +160,12 @@ func (r *receiver) process(iq []byte) (pcm []byte, mpx []float32) {
 	if r.weather {
 		r.afc.mix(x, -r.offset, mpxRate)
 		x = r.narrow.run(x, dotC)
+		r.signal.run(x)
 		mpx = r.disc.run(x, 24000)
 		// The crystal error is some kHz at 162 MHz. Follow the mean frequency.
 		r.offset = max(-6000, min(6000, r.offset+0.1*mean(mpx)))
 	} else {
+		r.signal.run(x)
 		mpx = r.disc.run(x, mpxRate)
 	}
 	a := r.audio.run(mpx, dotR)

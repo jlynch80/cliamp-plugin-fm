@@ -251,31 +251,38 @@ func playing() string {
 	return f
 }
 
-// follow shows if the sound is stereo, and saves the station name from the
-// radio signal.
+type radioStatus struct {
+	Freq, Name string
+	Stereo     int     // width in percent
+	Signal     float64 // in dB
+}
+
+// status asks the running cliamp-fm. It does not start the program.
+func status() (now radioStatus, ok bool) {
+	var reply struct {
+		Status int
+		Body   string
+	}
+	err := cliamp.Call("http.get", map[string]string{"url": server + "/status"}, &reply)
+	ok = err == nil && reply.Status == 200 && json.Unmarshal([]byte(reply.Body), &now) == nil && now.Freq != ""
+	return now, ok
+}
+
+// follow shows the signal strength and the stereo width, and saves the
+// station name from the radio signal.
 func follow() error {
 	f := playing()
 	if f == "" {
 		return nil
 	}
-	var reply struct {
-		Status int
-		Body   string
-	}
-	if cliamp.Call("http.get", map[string]string{"url": server + "/status"}, &reply) != nil || reply.Status != 200 {
+	now, ok := status()
+	if !ok {
 		return nil // the radio stopped a moment ago
-	}
-	var now struct {
-		Freq, Name string
-		Stereo     int // width in percent
-	}
-	if err := json.Unmarshal([]byte(reply.Body), &now); err != nil {
-		return err
 	}
 	if now.Freq != f {
 		return nil
 	}
-	format := map[string]any{"codec": stereoLabel(now.Stereo), "sample_rate": 48000}
+	format := map[string]any{"codec": formatLabel(now.Signal, now.Stereo), "sample_rate": 48000}
 	if isWeather(khz(f)) {
 		format["sample_rate"] = 24000
 	}
@@ -372,6 +379,13 @@ func command(name string, args []string) (any, error) {
 	s, err := load()
 	if err != nil {
 		return nil, err
+	}
+	if name == "signal" {
+		now, ok := status()
+		if !ok {
+			return "The radio is off. Play a station first.", nil
+		}
+		return signalReport(now.Freq, now.Signal, now.Stereo), nil
 	}
 	if name == "stations" {
 		var out []string

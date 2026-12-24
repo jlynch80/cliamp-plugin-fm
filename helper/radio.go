@@ -126,11 +126,12 @@ type session struct {
 	mu        sync.Mutex
 	listeners map[chan []byte]bool
 	lastUse   time.Time
-	title     string // song or program text from RDS
-	name      string // station name from RDS
-	swap      bool   // the station sends "title - artist"
-	stereo    string // stereo mode
-	width     int    // stereo width in percent
+	title     string  // song or program text from RDS
+	name      string  // station name from RDS
+	swap      bool    // the station sends "title - artist"
+	stereo    string  // stereo mode
+	width     int     // stereo width in percent
+	signal    float64 // in dB
 }
 
 func (s *session) join() chan []byte {
@@ -180,6 +181,9 @@ func (s *session) run(first []byte) {
 		s.mu.Unlock()
 		pcm, mpx := r.process(buf)
 		s.send(pcm)
+		s.mu.Lock()
+		s.signal = math.Round(10*r.signal.db()) / 10
+		s.mu.Unlock()
 		if !r.weather {
 			data.run(mpx)
 			s.mu.Lock()

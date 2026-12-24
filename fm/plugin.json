@@ -2,12 +2,12 @@
   "abi": 1,
   "id": "fm",
   "name": "FM Radio",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Listen to FM and NOAA weather radio with an RTL-SDR USB adapter",
   "permissions": ["provider", "control", "exec", "http", "keymap"],
   "provider": {"features": ["resolve", "search", "favorite"]},
   "events": ["playback.state"],
-  "commands": ["ping", "tune", "add", "name", "remove", "swap", "stations"],
+  "commands": ["ping", "tune", "add", "name", "remove", "swap", "signal", "stations"],
   "keys": {"alt+up": "FM: frequency up", "alt+down": "FM: frequency down"},
   "fields": [{"key": "gain", "label": "Tuner gain in dB"}, {"key": "stereo", "label": "Stereo: auto, on or off"}]
 }

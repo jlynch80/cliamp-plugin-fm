@@ -149,3 +149,31 @@ func stereoLabel(width int) string {
 		return fmt.Sprintf("Stereo %d%%", step)
 	}
 }
+
+// formatLabel is the text for the now-playing line. cliamp permits 16 bytes
+// and shows the text in capital letters.
+func formatLabel(db float64, stereo int) string {
+	return fmt.Sprintf("%.0f dB %s", db, stereoLabel(stereo))
+}
+
+// signalWord describes a signal strength. FM sound becomes clear at
+// approximately 10 dB. Stereo needs some dB more.
+func signalWord(db float64) string {
+	switch {
+	case db < 2:
+		return "no signal"
+	case db < 7:
+		return "very weak"
+	case db < 11:
+		return "weak"
+	case db < 16:
+		return "fair"
+	case db < 22:
+		return "good"
+	}
+	return "very good"
+}
+
+func signalReport(freq string, db float64, stereo int) string {
+	return fmt.Sprintf("%s: signal %.1f dB (%s), %s", freq, db, signalWord(db), strings.ToLower(stereoLabel(stereo)))
+}
