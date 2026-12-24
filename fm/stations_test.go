@@ -68,13 +68,15 @@ func TestSignalText(t *testing.T) {
 	for db := 0.0; db <= 40; db++ {
 		for width := 0; width <= 100; width++ {
 			for _, rec := range []bool{false, true} {
-				if got := formatLabel(db, width, rec); len(got) > 16 {
-					t.Fatalf("cliamp refuses %q", got)
+				for _, behind := range []int{0, 9, 1800} {
+					if got := formatLabel(db, width, rec, behind); len(got) > 16 {
+						t.Fatalf("cliamp refuses %q", got)
+					}
 				}
 			}
 		}
 	}
-	if got := formatLabel(14.25, 73, false); got != "14 dB Stereo 70%" {
+	if got := formatLabel(14.25, 73, false, 0); got != "14 dB Stereo 70%" {
 		t.Error(got)
 	}
 	if got := signalReport("96.9", 14.25, 42); got != "96.9: signal 14.2 dB (fair), stereo 40%" {
@@ -96,7 +98,28 @@ func TestParseRecord(t *testing.T) {
 			t.Errorf("%+v: %q %v", tt, got, err)
 		}
 	}
-	if got := formatLabel(25.8, 100, true); got != "REC 26 dB Stereo" {
+	if got := formatLabel(25.8, 100, true, 2); got != "REC 26 dB Stereo" {
 		t.Error(got)
+	}
+}
+
+func TestSeek(t *testing.T) {
+	for _, tt := range []struct {
+		name, arg string
+		want      int
+	}{{"rewind", "", -15}, {"rewind", "60", -60}, {"forward", "", 15}, {"live", "", 86400}, {"rewind", "-5", 0}, {"forward", "x", 0}} {
+		var args []string
+		if tt.arg != "" {
+			args = []string{tt.arg}
+		}
+		if got, err := parseSeek(tt.name, args); got != tt.want || (err != nil) != (tt.want == 0) {
+			t.Errorf("%+v: %d %v", tt, got, err)
+		}
+	}
+	if got := formatLabel(20, 73, false, 85); got != "-1:25 Stereo" {
+		t.Error(got)
+	}
+	if a, b := behindText(2), behindText(85); a != "Live" || b != "1:25 behind live" {
+		t.Error(a, b)
 	}
 }

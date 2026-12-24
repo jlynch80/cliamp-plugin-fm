@@ -31,7 +31,19 @@ func handle(method string, params json.RawMessage) (any, error) {
 	switch method {
 	case "key":
 		return nil, key(params)
-	case "playback.state": // once each second while music plays
+	case "playback.stop", "app.quit":
+		return nil, tell("/stop")
+	case "playback.state": // on a change, and once each second while music plays
+		var now struct{ Status string }
+		if err := json.Unmarshal(params, &now); err != nil {
+			return nil, err
+		}
+		if now.Status == "paused" {
+			if playing() == "" {
+				return nil, nil
+			}
+			return nil, tell("/pause")
+		}
 		if ticks++; ticks%2 == 0 {
 			return nil, follow()
 		}
@@ -261,7 +273,27 @@ type radioStatus struct {
 	Freq, Name string
 	Stereo     int     // width in percent
 	Signal     float64 // in dB
+	Behind     int     // seconds behind the live sound
 	Recording  recording
+}
+
+// tell sends a request that has no effect if cliamp-fm does not run.
+func tell(path string) error {
+	var reply struct{ Status int }
+	cliamp.Call("http.post", map[string]string{"url": server + path}, &reply)
+	return nil
+}
+
+// seek moves in the sound of the last 30 minutes.
+func seek(seconds int) (string, error) {
+	if playing() == "" {
+		return "", errors.New("play an FM station first")
+	}
+	var now struct{ Behind int }
+	if err := request("post", fmt.Sprintf("/seek?by=%d", seconds), &now); err != nil {
+		return "", err
+	}
+	return behindText(now.Behind), nil
 }
 
 // status asks the running cliamp-fm. It does not start the program.
@@ -292,7 +324,7 @@ func follow() error {
 	if now.Freq != f {
 		return nil
 	}
-	format := map[string]any{"codec": formatLabel(now.Signal, now.Stereo, now.Recording.Active), "sample_rate": 48000}
+	format := map[string]any{"codec": formatLabel(now.Signal, now.Stereo, now.Recording.Active, now.Behind), "sample_rate": 48000}
 	if isWeather(khz(f)) {
 		format["sample_rate"] = 24000
 	}
@@ -369,6 +401,17 @@ func key(params json.RawMessage) error {
 		}
 		return say(text)
 	}
+	if p.Key == "alt+left" || p.Key == "alt+right" {
+		by := seekStep
+		if p.Key == "alt+left" {
+			by = -seekStep
+		}
+		text, err := seek(by)
+		if err != nil {
+			text = err.Error()
+		}
+		return say(text)
+	}
 	from := pending
 	if from == "" {
 		from = playing()
@@ -442,6 +485,13 @@ func command(name string, args []string) (any, error) {
 			return "The radio is off. Play a station first.", nil
 		}
 		return signalReport(now.Freq, now.Signal, now.Stereo), nil
+	}
+	if name == "rewind" || name == "forward" || name == "live" {
+		by, err := parseSeek(name, args)
+		if err != nil {
+			return nil, err
+		}
+		return seek(by)
 	}
 	if name == "record" {
 		return record(args)

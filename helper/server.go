@@ -15,6 +15,7 @@ const (
 	metaEvery    = 16000 // audio bytes between two stream titles
 	releaseAfter = 8 * time.Second
 	silenceFor   = 10 * time.Second
+	wavLength    = 0x7effff00 // the longest that cliamp accepts
 )
 
 func reply(w http.ResponseWriter, v any) {
@@ -59,13 +60,37 @@ func (r *radio) handler(addr string) http.Handler {
 		out := map[string]any{"playing": false, "scanning": r.scanning()}
 		if s := r.current(); s != nil && s.alive() {
 			s.mu.Lock()
-			out["playing"], out["freq"], out["title"], out["name"], out["listeners"], out["stereo"], out["signal"] = true, freqName(s.freq), s.title, s.name, len(s.listeners), s.width, s.signal
+			out["playing"], out["freq"], out["title"], out["name"], out["listeners"], out["stereo"], out["signal"] = true, freqName(s.freq), s.title, s.name, len(s.listeners)+len(s.players), s.width, s.signal
+			out["behind"], out["paused"] = int(s.behind().Seconds()), s.paused
 			s.mu.Unlock()
 		}
 		if c := r.recording(); c != nil {
 			out["recording"] = recordStatus(c)
 		}
 		reply(w, out)
+	})
+	// These requests do nothing if the radio is off.
+	mux.HandleFunc("POST /pause", func(w http.ResponseWriter, _ *http.Request) {
+		if s := r.current(); s != nil {
+			s.pause()
+		}
+		reply(w, map[string]any{})
+	})
+	mux.HandleFunc("POST /stop", func(w http.ResponseWriter, _ *http.Request) {
+		if s := r.current(); s != nil {
+			s.unpause()
+		}
+		reply(w, map[string]any{})
+	})
+	mux.HandleFunc("POST /seek", func(w http.ResponseWriter, q *http.Request) {
+		by, err := strconv.Atoi(q.URL.Query().Get("by"))
+		s := r.current()
+		if err != nil || s == nil || !s.alive() {
+			replyError(w, http.StatusConflict, errors.New("play a station first"))
+			return
+		}
+		by = max(-86400, min(86400, by))
+		reply(w, map[string]any{"behind": int(s.seek(time.Duration(by) * time.Second).Seconds())})
 	})
 	mux.HandleFunc("POST /record", func(w http.ResponseWriter, q *http.Request) {
 		minutes, _ := strconv.ParseFloat(q.URL.Query().Get("minutes"), 64)
@@ -118,7 +143,7 @@ func wavHeader(rate, channels int) []byte {
 	b = le.AppendUint16(b, uint16(2*channels))
 	b = le.AppendUint16(b, 16)
 	b = append(b, "data"...)
-	return le.AppendUint32(b, 0x7effff00)
+	return le.AppendUint32(b, wavLength)
 }
 
 // icyWriter adds stream titles between blocks of audio.
@@ -174,8 +199,8 @@ func (r *radio) stream(w http.ResponseWriter, q *http.Request) {
 			return
 		}
 	}
-	ch := s.join()
-	defer s.leave(ch)
+	p := s.play()
+	defer s.endPlay(p)
 	out := &icyWriter{w: w, left: metaEvery}
 	w.Header().Set("Content-Type", "audio/wav")
 	w.Header().Set("Icy-Name", "FM "+freqName(freq))
@@ -184,7 +209,7 @@ func (r *radio) stream(w http.ResponseWriter, q *http.Request) {
 		out.title = func() string {
 			s.mu.Lock()
 			defer s.mu.Unlock()
-			return s.title
+			return s.line.title(p.at)
 		}
 	}
 	rc := http.NewResponseController(w)
@@ -198,11 +223,16 @@ func (r *radio) stream(w http.ResponseWriter, q *http.Request) {
 		return
 	}
 	for {
+		pcm, err := s.next(p)
+		if err != nil || pcm != nil && !send(pcm) {
+			return
+		}
+		wait := time.Duration(0)
+		if pcm == nil {
+			wait = 20 * time.Millisecond
+		}
 		select {
-		case pcm := <-ch:
-			if !send(pcm) {
-				return
-			}
+		case <-time.After(wait):
 		case <-s.replaced:
 			// The player closes this stream when the next station starts. An
 			// early end could make it reconnect and take the adapter back.

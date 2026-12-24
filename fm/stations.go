@@ -153,12 +153,49 @@ func stereoLabel(width int) string {
 
 // formatLabel is the text for the now-playing line. cliamp permits 16 bytes
 // and shows the text in capital letters.
-func formatLabel(db float64, stereo int, rec bool) string {
-	if rec { // the stereo width does not fit
-		word, _, _ := strings.Cut(stereoLabel(stereo), " ")
+func formatLabel(db float64, stereo int, rec bool, behind int) string {
+	word, _, _ := strings.Cut(stereoLabel(stereo), " ")
+	switch late := behind >= lateFrom; {
+	case rec && late:
+		return "REC -" + clock(behind)
+	case rec: // the stereo width does not fit
 		return fmt.Sprintf("REC %.0f dB %s", db, word)
+	case late:
+		return "-" + clock(behind) + " " + word
 	}
 	return fmt.Sprintf("%.0f dB %s", db, stereoLabel(stereo))
+}
+
+const (
+	seekStep = 15 // seconds for one key
+	lateFrom = 3  // seconds: less than this is live
+)
+
+func clock(seconds int) string { return fmt.Sprintf("%d:%02d", seconds/60, seconds%60) }
+
+func behindText(seconds int) string {
+	if seconds < lateFrom {
+		return "Live"
+	}
+	return clock(seconds) + " behind live"
+}
+
+// parseSeek returns the seconds for the commands rewind, forward and live.
+func parseSeek(name string, args []string) (int, error) {
+	if name == "live" {
+		return 86400, nil
+	}
+	n := seekStep
+	if len(args) > 0 {
+		var err error
+		if n, err = strconv.Atoi(args[0]); err != nil || n < 1 || n > 1800 {
+			return 0, fmt.Errorf("use: %s SECONDS, from 1 to 1800", name)
+		}
+	}
+	if name == "rewind" {
+		n = -n
+	}
+	return n, nil
 }
 
 // signalWord describes a signal strength. FM sound becomes clear at

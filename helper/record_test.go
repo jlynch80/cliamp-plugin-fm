@@ -120,3 +120,15 @@ func TestFileName(t *testing.T) {
 		}
 	}
 }
+
+func TestRecordTimeStops(t *testing.T) {
+	c := &recording{done: make(chan struct{}), begin: time.Now().Add(-time.Hour)}
+	c.end = c.begin.Add(4 * time.Second)
+	if got := recordStatus(c)["seconds"].(int); got < 3600 {
+		t.Errorf("active: %d", got)
+	}
+	close(c.done)
+	if got := recordStatus(c)["seconds"]; got != 4 {
+		t.Errorf("complete: %v", got)
+	}
+}

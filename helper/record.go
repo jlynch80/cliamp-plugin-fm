@@ -29,6 +29,7 @@ type recording struct {
 	once  sync.Once
 	done  chan struct{} // closed when the file is complete
 	err   error         // valid after done
+	end   time.Time     // valid after done
 }
 
 func (c *recording) stop() error {
@@ -69,7 +70,7 @@ func (r *radio) record(limit time.Duration) (*recording, error) {
 	if err := os.MkdirAll(r.dir, 0o755); err != nil {
 		return nil, err
 	}
-	if !hasRoom(r.dir) {
+	if !hasRoom(r.dir, recordRoom) {
 		return nil, errors.New("the disk is almost full")
 	}
 	s.mu.Lock()
@@ -90,7 +91,10 @@ func (r *radio) record(limit time.Duration) (*recording, error) {
 	r.mu.Unlock()
 	ch := s.join() // a listener: the adapter stays in use
 	go func() {
-		defer close(c.done)
+		defer func() {
+			c.end = time.Now()
+			close(c.done)
+		}()
 		defer s.leave(ch)
 		c.err = c.run(s, ch, out, limit)
 		if err := out.Close(); c.err == nil {
@@ -111,7 +115,7 @@ func (c *recording) run(s *session, ch chan []byte, out io.Writer, limit time.Du
 				return err
 			}
 		case <-check.C:
-			if !hasRoom(filepath.Dir(c.file)) {
+			if !hasRoom(filepath.Dir(c.file), recordRoom) {
 				return errors.New("the disk is almost full")
 			}
 		case <-end:
@@ -124,9 +128,9 @@ func (c *recording) run(s *session, ch chan []byte, out io.Writer, limit time.Du
 	}
 }
 
-func hasRoom(dir string) bool {
+func hasRoom(dir string, room int64) bool {
 	var fs syscall.Statfs_t
-	return syscall.Statfs(dir, &fs) != nil || fs.Bavail*uint64(fs.Bsize) > recordRoom
+	return syscall.Statfs(dir, &fs) != nil || int64(fs.Bavail)*int64(fs.Bsize) > room
 }
 
 // fileName keeps the safe characters of a name that came from the radio.
@@ -204,8 +208,12 @@ func (m *mp3File) Close() error {
 }
 
 func recordStatus(c *recording) map[string]any {
-	out := map[string]any{"active": c.active(), "file": c.file, "seconds": int(time.Since(c.begin).Seconds())}
-	if !c.active() && c.err != nil {
+	active, end := c.active(), time.Now()
+	if !active {
+		end = c.end
+	}
+	out := map[string]any{"active": active, "file": c.file, "seconds": int(end.Sub(c.begin).Seconds())}
+	if !active && c.err != nil {
 		out["error"] = c.err.Error()
 	}
 	return out

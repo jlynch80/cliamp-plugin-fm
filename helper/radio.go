@@ -124,7 +124,12 @@ type session struct {
 	replaced chan struct{} // closed when another station takes the adapter
 
 	mu        sync.Mutex
-	listeners map[chan []byte]bool
+	listeners map[chan []byte]bool // recordings
+	players   []*player
+	line      *timeline
+	paused    bool // the player will continue at pausedAt
+	pausedAt  int64
+	pauseTime time.Time
 	lastUse   time.Time
 	title     string  // song or program text from RDS
 	name      string  // station name from RDS
@@ -152,12 +157,21 @@ func (s *session) leave(ch chan []byte) {
 func (s *session) idle(d time.Duration) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return len(s.listeners) == 0 && time.Since(s.lastUse) > d
+	if s.paused && time.Since(s.pauseTime) < shiftMax {
+		return false
+	}
+	return len(s.listeners)+len(s.players) == 0 && time.Since(s.lastUse) > d
 }
 
 func (s *session) send(pcm []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.line.write(pcm); err != nil { // the disk is full
+		s.line.size = s.line.bytes(shiftMemory)
+		s.line.ring.Close()
+		s.line.ring = make(memory, s.line.size)
+		s.line.write(pcm)
+	}
 	for ch := range s.listeners {
 		select {
 		case ch <- pcm:
@@ -173,6 +187,11 @@ func (s *session) send(pcm []byte) {
 
 func (s *session) run(first []byte) {
 	defer close(s.done)
+	defer func() {
+		s.mu.Lock()
+		s.line.ring.Close()
+		s.mu.Unlock()
+	}()
 	r := newReceiver(isWeather(s.freq))
 	buf, data := first, newRDS()
 	for {
@@ -188,6 +207,7 @@ func (s *session) run(first []byte) {
 			data.run(mpx)
 			s.mu.Lock()
 			s.title, s.name = data.blocks.info.song(s.swap), data.blocks.info.station()
+			s.line.setTitle(s.title)
 			s.width = int(math.Round(100 * float64(r.side.width)))
 			s.mu.Unlock()
 		}
@@ -284,6 +304,7 @@ func (r *radio) tune(freq int) (*session, error) {
 	if isWeather(freq) {
 		s.rate = 24000
 	}
+	s.line = newTimeline(s.rate, channels(isWeather(freq)))
 	r.mu.Lock()
 	r.cur = s
 	r.mu.Unlock()
