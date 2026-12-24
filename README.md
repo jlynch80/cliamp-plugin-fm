@@ -34,6 +34,7 @@ You need cliamp 3.1, the `rtl-sdr` package and Go 1.26 or later to build.
 - `Alt+Up` and `Alt+Down` change the frequency. Use them in the playlist view.
 - The sound is stereo if the station sends stereo. A weak station changes smoothly toward mono, because stereo has more noise.
 - The line below the station name shows the signal strength and the stereo width, for example `14 DB STEREO 70%` or `6 DB MONO`.
+- `Alt+S` starts and stops a recording. It does not work in the source list.
 - A weak station automatically gets a narrower filter, which reduces the noise. The filter follows the volume, because loud music needs a wide channel.
 - The song text and the station name come from the radio signal (RDS). A weak station needs more time.
 
@@ -44,6 +45,8 @@ You need cliamp 3.1, the `rtl-sdr` package and Go 1.26 or later to build.
 | `cliamp plugins call fm name 96.9 My Station` | Change the name |
 | `cliamp plugins call fm swap 96.9` | Reverse the title and the artist |
 | `cliamp plugins call fm signal` | Show the signal strength in dB. Use it to position the antenna. |
+| `cliamp plugins call fm record` | Start or stop a recording |
+| `cliamp plugins call fm record 60` | Record for 60 minutes |
 | `cliamp plugins call fm remove 96.9` | Remove a station |
 | `cliamp plugins call fm stations` | List the stations |
 
@@ -55,7 +58,18 @@ Run `cliamp setup plugins.fm`, or add the settings to `~/.config/cliamp/config.t
 [plugins.fm]
 stereo = "auto" # auto, on (always full stereo) or off (mono)
 gain = "49.6"   # tuner gain in dB
+recordings = "~/Music/FM Radio"
 ```
+
+A change of `gain` or `recordings` needs a restart of the helper: close cliamp and run `pkill cliamp-fm`.
+
+## Recordings
+
+The files go to `~/Music/FM Radio`. They are MP3 files if `ffmpeg` is installed, and WAV files if not. The now-playing line shows `REC` during a recording.
+
+- A pause, a stop or the end of cliamp does not stop a recording. Use `Alt+S` or the command.
+- A change of station completes the file.
+- A recording stops after 3 hours, or if the disk has less than 500 MB free.
 
 ## Signal strength
 

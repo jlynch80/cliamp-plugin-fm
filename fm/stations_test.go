@@ -67,15 +67,36 @@ func TestStereoLabel(t *testing.T) {
 func TestSignalText(t *testing.T) {
 	for db := 0.0; db <= 40; db++ {
 		for width := 0; width <= 100; width++ {
-			if got := formatLabel(db, width); len(got) > 16 {
-				t.Fatalf("cliamp refuses %q", got)
+			for _, rec := range []bool{false, true} {
+				if got := formatLabel(db, width, rec); len(got) > 16 {
+					t.Fatalf("cliamp refuses %q", got)
+				}
 			}
 		}
 	}
-	if got := formatLabel(14.25, 73); got != "14 dB Stereo 70%" {
+	if got := formatLabel(14.25, 73, false); got != "14 dB Stereo 70%" {
 		t.Error(got)
 	}
 	if got := signalReport("96.9", 14.25, 42); got != "96.9: signal 14.2 dB (fair), stereo 40%" {
+		t.Error(got)
+	}
+}
+
+func TestParseRecord(t *testing.T) {
+	for _, tt := range []struct {
+		word   string
+		active bool
+		want   string
+	}{{"", false, "0"}, {"", true, "stop"}, {"start", false, "0"}, {"stop", false, "stop"}, {"60", false, "60"}, {"0", false, ""}, {"181", false, ""}, {"1&x=2", false, ""}} {
+		args := []string{tt.word}
+		if tt.word == "" {
+			args = nil
+		}
+		if got, err := parseRecord(args, tt.active); got != tt.want || (err != nil) != (tt.want == "") {
+			t.Errorf("%+v: %q %v", tt, got, err)
+		}
+	}
+	if got := formatLabel(25.8, 100, true); got != "REC 26 dB Stereo" {
 		t.Error(got)
 	}
 }

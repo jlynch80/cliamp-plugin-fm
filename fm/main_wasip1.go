@@ -200,6 +200,9 @@ func request(method, path string, out any) error {
 	if err != nil {
 		return fmt.Errorf("cliamp-fm does not answer: %w", err)
 	}
+	if reply.Status == 404 { // a program from before an update
+		return errors.New("cliamp-fm is an old version. Run: pkill cliamp-fm")
+	}
 	if reply.Status != 200 {
 		var failed struct{ Error string }
 		if json.Unmarshal([]byte(reply.Body), &failed) == nil && failed.Error != "" {
@@ -231,6 +234,9 @@ func start() error {
 	if khz(cfg["gain"]) > 0 {
 		args = append(args, "-gain", cfg["gain"])
 	}
+	if dir := strings.TrimSpace(cfg["recordings"]); dir != "" {
+		args = append(args, "-recordings", dir)
+	}
 	err := cliamp.Call("exec.run", map[string]any{"binary": "cliamp-fm", "args": append(args, "start"), "timeout": 10}, nil)
 	if err != nil && strings.Contains(err.Error(), "allowlist") {
 		return errors.New(`add allowed_binaries = "cliamp-fm" to [plugins] in config.toml and restart cliamp`)
@@ -255,6 +261,7 @@ type radioStatus struct {
 	Freq, Name string
 	Stereo     int     // width in percent
 	Signal     float64 // in dB
+	Recording  recording
 }
 
 // status asks the running cliamp-fm. It does not start the program.
@@ -264,7 +271,7 @@ func status() (now radioStatus, ok bool) {
 		Body   string
 	}
 	err := cliamp.Call("http.get", map[string]string{"url": server + "/status"}, &reply)
-	ok = err == nil && reply.Status == 200 && json.Unmarshal([]byte(reply.Body), &now) == nil && now.Freq != ""
+	ok = err == nil && reply.Status == 200 && json.Unmarshal([]byte(reply.Body), &now) == nil
 	return now, ok
 }
 
@@ -279,10 +286,13 @@ func follow() error {
 	if !ok {
 		return nil // the radio stopped a moment ago
 	}
+	if err := followRecording(now.Recording); err != nil {
+		return err
+	}
 	if now.Freq != f {
 		return nil
 	}
-	format := map[string]any{"codec": formatLabel(now.Signal, now.Stereo), "sample_rate": 48000}
+	format := map[string]any{"codec": formatLabel(now.Signal, now.Stereo, now.Recording.Active), "sample_rate": 48000}
 	if isWeather(khz(f)) {
 		format["sample_rate"] = 24000
 	}
@@ -306,12 +316,58 @@ func say(text string) error {
 	return cliamp.Call("ui.message", map[string]string{"text": text}, nil)
 }
 
-// key changes the frequency. It waits a moment, so that you can press the key
+// recordingFile is the recording that follow saw last.
+var recordingFile string
+
+// record starts or stops a recording. args can have a number of minutes, or
+// the word start or stop.
+func record(args []string) (string, error) {
+	now, _ := status()
+	how, err := parseRecord(args, now.Recording.Active)
+	if err != nil {
+		return "", err
+	}
+	var c recording
+	if how == "stop" {
+		if err := request("post", "/record/stop", &c); err != nil {
+			return "", err
+		}
+		recordingFile = ""
+		return c.result(), nil
+	}
+	if err := request("post", "/record?minutes="+how, &c); err != nil {
+		return "", err
+	}
+	recordingFile = c.File
+	return "Recording to " + c.File, nil
+}
+
+// followRecording tells the user that a recording stopped by itself.
+func followRecording(c recording) error {
+	if c.Active {
+		recordingFile = c.File
+		return nil
+	}
+	if recordingFile == "" {
+		return nil
+	}
+	recordingFile = ""
+	return say(c.result())
+}
+
+// key changes the frequency or starts a recording. It waits a moment, so that you can press the key
 // some times before the radio tunes.
 func key(params json.RawMessage) error {
 	var p struct{ Key string }
 	if err := json.Unmarshal(params, &p); err != nil {
 		return err
+	}
+	if p.Key == "alt+s" {
+		text, err := record(nil)
+		if err != nil {
+			text = "Recording: " + err.Error()
+		}
+		return say(text)
 	}
 	from := pending
 	if from == "" {
@@ -382,10 +438,13 @@ func command(name string, args []string) (any, error) {
 	}
 	if name == "signal" {
 		now, ok := status()
-		if !ok {
+		if !ok || now.Freq == "" {
 			return "The radio is off. Play a station first.", nil
 		}
 		return signalReport(now.Freq, now.Signal, now.Stereo), nil
+	}
+	if name == "record" {
+		return record(args)
 	}
 	if name == "stations" {
 		var out []string

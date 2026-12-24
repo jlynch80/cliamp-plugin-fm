@@ -223,10 +223,12 @@ type scanState struct {
 // radio owns the adapter. Only one session or scan runs at a time.
 type radio struct {
 	gain string
+	dir  string // for recordings
 
 	tuneMu sync.Mutex // one change of station at a time
 	mu     sync.Mutex
 	cur    *session
+	rec    *recording // the last one
 	scan   scanState
 	used   time.Time
 }

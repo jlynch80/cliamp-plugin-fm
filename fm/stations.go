@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -152,7 +153,11 @@ func stereoLabel(width int) string {
 
 // formatLabel is the text for the now-playing line. cliamp permits 16 bytes
 // and shows the text in capital letters.
-func formatLabel(db float64, stereo int) string {
+func formatLabel(db float64, stereo int, rec bool) string {
+	if rec { // the stereo width does not fit
+		word, _, _ := strings.Cut(stereoLabel(stereo), " ")
+		return fmt.Sprintf("REC %.0f dB %s", db, word)
+	}
 	return fmt.Sprintf("%.0f dB %s", db, stereoLabel(stereo))
 }
 
@@ -176,4 +181,37 @@ func signalWord(db float64) string {
 
 func signalReport(freq string, db float64, stereo int) string {
 	return fmt.Sprintf("%s: signal %.1f dB (%s), %s", freq, db, signalWord(db), strings.ToLower(stereoLabel(stereo)))
+}
+
+type recording struct {
+	Active  bool
+	File    string
+	Seconds int
+	Error   string
+}
+
+func (c recording) result() string {
+	if c.Error != "" {
+		return "Recording stopped: " + c.Error
+	}
+	return "Recording saved: " + c.File
+}
+
+// parseRecord returns "stop" or the number of minutes. 0 is the longest time.
+// Without a word it starts a recording, or stops the active one.
+func parseRecord(args []string, active bool) (string, error) {
+	word := ""
+	if len(args) > 0 {
+		word = strings.ToLower(args[0])
+	}
+	switch {
+	case word == "stop" || word == "" && active:
+		return "stop", nil
+	case word == "start" || word == "":
+		return "0", nil
+	}
+	if n, err := strconv.Atoi(word); err != nil || n < 1 || n > 180 {
+		return "", errors.New("use: record, record stop, or record MINUTES from 1 to 180")
+	}
+	return word, nil
 }

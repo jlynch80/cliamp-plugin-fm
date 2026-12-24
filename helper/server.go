@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"math"
 	"net/http"
 	"strconv"
@@ -61,9 +62,35 @@ func (r *radio) handler(addr string) http.Handler {
 			out["playing"], out["freq"], out["title"], out["name"], out["listeners"], out["stereo"], out["signal"] = true, freqName(s.freq), s.title, s.name, len(s.listeners), s.width, s.signal
 			s.mu.Unlock()
 		}
+		if c := r.recording(); c != nil {
+			out["recording"] = recordStatus(c)
+		}
 		reply(w, out)
 	})
+	mux.HandleFunc("POST /record", func(w http.ResponseWriter, q *http.Request) {
+		minutes, _ := strconv.ParseFloat(q.URL.Query().Get("minutes"), 64)
+		minutes = max(0, min(recordMax.Minutes(), minutes)) // 0 is the longest time
+		c, err := r.record(time.Duration(minutes * float64(time.Minute)))
+		if err != nil {
+			replyError(w, http.StatusConflict, err)
+			return
+		}
+		reply(w, recordStatus(c))
+	})
+	mux.HandleFunc("POST /record/stop", func(w http.ResponseWriter, _ *http.Request) {
+		c := r.recording()
+		if c == nil || !c.active() {
+			replyError(w, http.StatusConflict, errors.New("no recording is in progress"))
+			return
+		}
+		c.stop()
+		reply(w, recordStatus(c))
+	})
 	mux.HandleFunc("POST /scan", func(w http.ResponseWriter, _ *http.Request) {
+		if c := r.recording(); c != nil && c.active() {
+			replyError(w, http.StatusConflict, errors.New("a recording is in progress. Stop it before you scan"))
+			return
+		}
 		r.startScan()
 		reply(w, r.scanStatus())
 	})
