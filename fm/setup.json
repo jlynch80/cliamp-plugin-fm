@@ -1,0 +1,6 @@
+{
+  "intro": "Listen to FM radio with an RTL-SDR USB adapter.",
+  "needs": ["The rtl-sdr package", "The cliamp-fm program on your PATH", "allowed_binaries and allowed_private_addresses in config.toml. See the README"],
+  "next": "Open FM Radio and select Scan for stations.",
+  "fields": {"gain": {"default": "49.6", "help": "Use 49.6 for a small indoor antenna. Use less near a strong station."}}
+}

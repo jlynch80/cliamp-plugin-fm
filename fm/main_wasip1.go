@@ -1,0 +1,408 @@
+// The FM Radio plugin lists stations in cliamp. The cliamp-fm program reads
+// the USB adapter, because a plugin has no access to USB devices.
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	cliamp "example.org/guest/sdk"
+)
+
+const (
+	address = "127.0.0.1:8697"
+	server  = "http://" + address
+	// cliamp stops a provider request after 30 seconds.
+	scanPolls = 50
+)
+
+// pending is the frequency that the keys selected but did not start yet.
+var pending string
+
+var ticks int
+
+func main() {}
+
+func init() { cliamp.Handle = handle }
+
+func handle(method string, params json.RawMessage) (any, error) {
+	switch method {
+	case "key":
+		return nil, key(params)
+	case "playback.state": // once each second while music plays
+		if ticks++; ticks%5 == 0 {
+			return nil, learnName()
+		}
+		return nil, nil
+	case "timer":
+		if f := pending; f != "" {
+			pending = ""
+			return nil, tune(f)
+		}
+		return nil, nil
+	}
+	if name, ok := strings.CutPrefix(method, "command."); ok {
+		var args []string
+		if err := json.Unmarshal(params, &args); err != nil && name != "ping" {
+			return nil, err
+		}
+		return command(name, args)
+	}
+	if strings.HasPrefix(method, "provider.") {
+		return provide(method, params)
+	}
+	return nil, nil // for example exec.exit
+}
+
+func load() (stations, error) {
+	s := stations{}
+	err := cliamp.Call("store.get", map[string]string{"key": "stations"}, &s)
+	if s == nil {
+		s = stations{}
+	}
+	return s, err
+}
+
+func save(s stations) error {
+	return cliamp.Call("store.set", map[string]any{"key": "stations", "value": s}, nil)
+}
+
+func provide(method string, params json.RawMessage) (any, error) {
+	var p struct {
+		ID, Query string
+		Favorite  bool
+		Track     struct{ Path string }
+	}
+	if err := json.Unmarshal(params, &p); err != nil {
+		return nil, err
+	}
+	s, err := load()
+	if err != nil {
+		return nil, err
+	}
+	switch method {
+	case "provider.playlists":
+		type row = map[string]any
+		var rows []row
+		if n := len(s.list(isFavorite)); n > 0 {
+			rows = append(rows, row{"id": "favorites", "name": "Favorites", "trackCount": n})
+		}
+		if n := len(s.list(isFM)); n > 0 {
+			rows = append(rows, row{"id": "stations", "name": "FM stations", "trackCount": n})
+		}
+		return append(rows,
+			row{"id": "weather", "name": "NOAA weather radio", "trackCount": 1},
+			row{"id": "scan", "name": "Scan for stations (stops the radio)"}), nil
+	case "provider.tracks":
+		switch p.ID {
+		case "favorites":
+			return s.list(isFavorite), nil
+		case "stations":
+			return s.list(isFM), nil
+		case "weather":
+			return []track{s.track(weatherFreq)}, nil
+		case "scan":
+			return scan(s)
+		}
+		return nil, errors.New("unknown list")
+	case "provider.search":
+		return s.search(p.Query), nil
+	case "provider.resolve":
+		f, err := parse(p.ID)
+		if err != nil {
+			return nil, err
+		}
+		if err := request("post", s.tunePath(f), nil); err != nil {
+			return nil, err
+		}
+		return map[string]string{"url": server + "/stream/" + f + ".wav"}, nil
+	case "provider.favorite":
+		f, err := parse(strings.TrimPrefix(p.Track.Path, prefix))
+		if err != nil {
+			return nil, err
+		}
+		st := s[f]
+		st.Favorite, st.Keep = p.Favorite, true
+		s[f] = st
+		return nil, save(s)
+	}
+	return nil, errors.New("unknown method")
+}
+
+func scan(s stations) (any, error) {
+	if playing() != "" {
+		if err := cliamp.Call("player.stop", nil, nil); err != nil {
+			return nil, err
+		}
+	}
+	if err := request("post", "/scan", nil); err != nil {
+		return nil, err
+	}
+	for range scanPolls {
+		var state struct {
+			Running  bool
+			Error    string
+			Stations []struct{ Freq string }
+		}
+		if err := request("get", "/scan", &state); err != nil {
+			return nil, err
+		}
+		if state.Running {
+			if err := cliamp.Call("sleep", map[string]float64{"seconds": 0.5}, nil); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if state.Error != "" {
+			return nil, errors.New(state.Error)
+		}
+		var found []string
+		for _, x := range state.Stations {
+			found = append(found, x.Freq)
+		}
+		if len(found) == 0 {
+			return nil, errors.New("the scan found no stations. Move the antenna and try again")
+		}
+		s.merge(found)
+		return s.list(isFM), save(s)
+	}
+	return nil, errors.New("the scan is slow. Wait some seconds and try again")
+}
+
+// request calls the cliamp-fm program and starts it if necessary.
+func request(method, path string, out any) error {
+	var reply struct {
+		Status int
+		Body   string
+	}
+	send := func() error {
+		return cliamp.Call("http."+method, map[string]string{"url": server + path}, &reply)
+	}
+	err := send()
+	if err != nil && strings.Contains(err.Error(), "blocked request") {
+		return errors.New(`add allowed_private_addresses = ["` + address + `"] to [plugins] in config.toml and restart cliamp`)
+	}
+	if err != nil && strings.Contains(err.Error(), "refused") {
+		if err := start(); err != nil {
+			return err
+		}
+		for range 30 {
+			if err = send(); err == nil || !strings.Contains(err.Error(), "refused") {
+				break
+			}
+			if err := cliamp.Call("sleep", map[string]float64{"seconds": 0.1}, nil); err != nil {
+				return err
+			}
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("cliamp-fm does not answer: %w", err)
+	}
+	if reply.Status != 200 {
+		var failed struct{ Error string }
+		if json.Unmarshal([]byte(reply.Body), &failed) == nil && failed.Error != "" {
+			return errors.New(failed.Error)
+		}
+		return fmt.Errorf("cliamp-fm status %d", reply.Status)
+	}
+	if out == nil {
+		return nil
+	}
+	return json.Unmarshal([]byte(reply.Body), out)
+}
+
+func start() error {
+	var cfg map[string]string
+	if err := cliamp.Call("config", nil, &cfg); err != nil {
+		return err
+	}
+	args := []string{"-addr", address}
+	if khz(cfg["gain"]) > 0 {
+		args = append(args, "-gain", cfg["gain"])
+	}
+	err := cliamp.Call("exec.run", map[string]any{"binary": "cliamp-fm", "args": append(args, "start"), "timeout": 10}, nil)
+	if err != nil && strings.Contains(err.Error(), "allowlist") {
+		return errors.New(`add allowed_binaries = "cliamp-fm" to [plugins] in config.toml and restart cliamp`)
+	}
+	return err
+}
+
+// playing returns the frequency of the current track, or "" for other music.
+func playing() string {
+	var t struct{ Path string }
+	if cliamp.Call("track.get", nil, &t) != nil {
+		return ""
+	}
+	f, ok := strings.CutPrefix(t.Path, prefix)
+	if !ok {
+		return ""
+	}
+	return f
+}
+
+// learnName saves the station name from the radio signal.
+func learnName() error {
+	f := playing()
+	if f == "" {
+		return nil
+	}
+	s, err := load()
+	if err != nil {
+		return err
+	}
+	st, listed := s[f]
+	if !listed {
+		return nil
+	}
+	var reply struct {
+		Status int
+		Body   string
+	}
+	if cliamp.Call("http.get", map[string]string{"url": server + "/status"}, &reply) != nil || reply.Status != 200 {
+		return nil // the radio stopped a moment ago
+	}
+	var now struct{ Freq, Name string }
+	if err := json.Unmarshal([]byte(reply.Body), &now); err != nil {
+		return err
+	}
+	if now.Freq != f || now.Name == "" || now.Name == st.Auto {
+		return nil
+	}
+	st.Auto = now.Name
+	s[f] = st
+	return save(s)
+}
+
+func say(text string) error {
+	return cliamp.Call("ui.message", map[string]string{"text": text}, nil)
+}
+
+// key changes the frequency. It waits a moment, so that you can press the key
+// some times before the radio tunes.
+func key(params json.RawMessage) error {
+	var p struct{ Key string }
+	if err := json.Unmarshal(params, &p); err != nil {
+		return err
+	}
+	from := pending
+	if from == "" {
+		from = playing()
+	}
+	if from == "" {
+		return say("Play an FM station first")
+	}
+	dir := 1
+	if p.Key == "alt+down" {
+		dir = -1
+	}
+	pending = step(from, dir)
+	if err := say("FM " + pending); err != nil {
+		return err
+	}
+	return cliamp.Call("timer.after", map[string]any{"id": "tune", "seconds": 0.5}, nil)
+}
+
+// tune plays a frequency. It replaces the current FM track in the queue.
+func tune(freq string) error {
+	s, err := load()
+	if err != nil {
+		return err
+	}
+	old := playing()
+	if old == freq {
+		return nil
+	}
+	var q struct{ Count, Index int }
+	if err := cliamp.Call("queue.get", nil, &q); err != nil {
+		return err
+	}
+	type args = map[string]any
+	var queue []struct {
+		Path  string
+		Index int
+	}
+	if err := cliamp.Call("queue.list", nil, &queue); err != nil {
+		return err
+	}
+	for _, t := range queue {
+		if t.Path == prefix+freq {
+			return cliamp.Call("ipc.queue.play", args{"index": t.Index}, nil)
+		}
+	}
+	// queue.add would lose the live mark of the track.
+	if err := cliamp.Call("ipc.queue.add", args{"tracks": []track{s.track(freq)}, "play": true}, nil); err != nil {
+		return err
+	}
+	if _, saved := s[old]; saved || old == "" || q.Index < 0 || q.Index >= q.Count {
+		return nil
+	}
+	// The new track is the last one. Put it in the place of the old one.
+	if err := cliamp.Call("ipc.queue.remove", args{"index": q.Index}, nil); err != nil || q.Index == q.Count-1 {
+		return err
+	}
+	return cliamp.Call("ipc.queue.move", args{"from": q.Count - 1, "to": q.Index}, nil)
+}
+
+func command(name string, args []string) (any, error) {
+	if name == "ping" {
+		return "pong", nil
+	}
+	s, err := load()
+	if err != nil {
+		return nil, err
+	}
+	if name == "stations" {
+		var out []string
+		for _, t := range s.list(isFM) {
+			line := t.Title
+			if t.Favorite {
+				line += " (favorite)"
+			}
+			out = append(out, line)
+		}
+		if len(out) == 0 {
+			return "No stations. Select Scan for stations in cliamp.", nil
+		}
+		return strings.Join(out, "\n"), nil
+	}
+	if len(args) == 0 {
+		return nil, fmt.Errorf("use: cliamp plugins call fm %s FREQUENCY", name)
+	}
+	f, err := parse(args[0])
+	if err != nil {
+		return nil, err
+	}
+	st := s[f]
+	switch name {
+	case "tune":
+		return "Tuned to " + f, tune(f)
+	case "add", "name":
+		st.Keep = true
+		if len(args) > 1 || name == "name" {
+			st.Name = strings.TrimSpace(strings.Join(args[1:], " "))
+		}
+		s[f] = st
+		return "Saved " + s.track(f).Title, save(s)
+	case "swap":
+		st.Swap = !st.Swap
+		s[f] = st
+		if err := save(s); err != nil {
+			return nil, err
+		}
+		if playing() == f {
+			if err := request("post", s.tunePath(f), nil); err != nil {
+				return nil, err
+			}
+		}
+		if st.Swap {
+			return "The song text of " + f + " is now read as title - artist", nil
+		}
+		return "The song text of " + f + " is now read as artist - title", nil
+	case "remove":
+		delete(s, f)
+		return "Removed " + f, save(s)
+	}
+	return nil, errors.New("unknown command")
+}

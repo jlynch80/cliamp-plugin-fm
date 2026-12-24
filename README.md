@@ -1,0 +1,58 @@
+# FM Radio for cliamp
+
+Listen to FM radio and NOAA weather radio in cliamp with an RTL-SDR USB adapter.
+
+A cliamp plugin has no access to USB devices. Thus there are 2 parts:
+
+| Part | Purpose |
+|---|---|
+| `fm/` | The cliamp plugin: station lists, keys, commands |
+| `helper/` | `cliamp-fm`: reads the adapter and sends sound to `127.0.0.1:8697` |
+
+The plugin starts `cliamp-fm`. `cliamp-fm` releases the adapter when you stop the radio, and stops after 10 minutes without work.
+
+## Install
+
+You need cliamp 3.1, the `rtl-sdr` package and Go 1.26 or later to build.
+
+1. Clone this repository and run `./build.sh`. It puts `cliamp-fm` in `~/.local/bin` and makes `fm/fm.wasm`.
+2. Add these lines to `~/.config/cliamp/config.toml`. If `[plugins]` exists, add only the 2 settings to it:
+
+   ```toml
+   [plugins]
+   allowed_binaries = "cliamp-fm"
+   allowed_private_addresses = ["127.0.0.1:8697"]
+   ```
+
+3. Run `cliamp plugins install jlynch80/cliamp-plugin-fm` and approve the permissions. To use your own build, run `cliamp plugins install fm.wasm`. For an update of your own build, first run `cliamp plugins remove fm`.
+4. Restart cliamp. Open it with `cliamp --provider fm`.
+
+## Use
+
+- **Scan for stations** finds the stations in approximately 12 seconds. It stops the radio.
+- `Ctrl+F` finds a station by name or plays a frequency, for example `101.1`.
+- `Alt+Up` and `Alt+Down` change the frequency. Use them in the playlist view.
+- The song text and the station name come from the radio signal (RDS). A weak station needs more time.
+
+| Command | Effect |
+|---|---|
+| `cliamp plugins call fm tune 96.9` | Play a frequency |
+| `cliamp plugins call fm add 96.9 My Station` | Save a station. A scan does not remove it. |
+| `cliamp plugins call fm name 96.9 My Station` | Change the name |
+| `cliamp plugins call fm swap 96.9` | Reverse the title and the artist |
+| `cliamp plugins call fm remove 96.9` | Remove a station |
+| `cliamp plugins call fm stations` | List the stations |
+
+## Limits
+
+- The channels and the sound correction are for the USA.
+- The sound is mono.
+- Only 1 program can use the adapter at a time.
+
+## Test
+
+Run `go test ./...` in `helper/` and in `fm/`. The tests make their own radio signal, so they do not need the adapter.
+
+## Credits
+
+`fm/sdk/` is the Go plugin SDK from [cliamp](https://github.com/bjarneo/cliamp) (MIT license, see `fm/sdk/LICENSE`).
