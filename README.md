@@ -123,6 +123,21 @@ The files go to `~/Music/FM Radio`. They are MP3 files if `ffmpeg` is installed,
 - A change of station completes the file.
 - A recording stops after 3 hours, or if the disk has less than 500 MB free.
 
+### Song list
+
+If the station sends song texts, the recording gets a text file with the same name:
+
+```text
+   0:00  First Artist - First Song
+   3:42  Second Artist - Second Song
+1:02:05  Third Artist - Third Song
+```
+
+- The times are not exact, because a station sends the text some seconds before or after the song starts.
+- A slogan or an advertisement can also be in the list. A text that stays for less than 10 seconds is not.
+- A text that comes back in less than 10 minutes does not get a second line.
+- A recording without song texts, such as weather radio, has no list.
+
 ## Signal strength
 
 The value is the ratio of the station to the noise. The volume of the music and the gain do not change it.

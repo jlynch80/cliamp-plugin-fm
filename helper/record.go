@@ -108,12 +108,23 @@ func (c *recording) run(s *session, ch chan []byte, out io.Writer, limit time.Du
 	end := time.After(limit)
 	check := time.NewTicker(10 * time.Second)
 	defer check.Stop()
+	songs, size := newSongList(c.file), 0
+	defer songs.close()
+	second := 2 * channels(isWeather(s.freq)) * s.rate // bytes
 	for {
 		select {
 		case pcm := <-ch:
+			s.mu.Lock()
+			title := s.title
+			s.mu.Unlock()
+			// Without a song list, the recording continues.
+			if err := songs.see(title, time.Duration(size)*time.Second/time.Duration(second)); err != nil {
+				fmt.Fprintln(os.Stderr, "song list:", err)
+			}
 			if _, err := out.Write(pcm); err != nil {
 				return err
 			}
+			size += len(pcm)
 		case <-check.C:
 			if !hasRoom(filepath.Dir(c.file), recordRoom) {
 				return errors.New("the disk is almost full")
