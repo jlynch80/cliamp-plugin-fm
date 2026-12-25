@@ -48,12 +48,19 @@ func handle(method string, params json.RawMessage) (any, error) {
 			return nil, follow()
 		}
 		return nil, nil
+	case "vis.init":
+		return nil, showBand()
+	case "vis.destroy":
+		return nil, hideBand()
 	case "app.start":
 		return nil, startAlerts()
 	case "timer":
 		var t struct{ ID string }
 		if err := json.Unmarshal(params, &t); err != nil {
 			return nil, err
+		}
+		if t.ID == "band" {
+			return nil, followBand()
 		}
 		if t.ID == "alerts" {
 			return nil, pollAlerts(true)
@@ -169,6 +176,7 @@ func scan(s stations) (any, error) {
 			Running  bool
 			Error    string
 			Stations []struct{ Freq string }
+			Band     band
 		}
 		if err := request("get", "/scan", &state); err != nil {
 			return nil, err
@@ -190,6 +198,10 @@ func scan(s stations) (any, error) {
 			return nil, errors.New("the scan found no stations. Move the antenna and try again")
 		}
 		s.merge(found)
+		view.names = s
+		if err := saveBand(state.Band); err != nil {
+			return nil, err
+		}
 		return s.list(isFM), save(s)
 	}
 	return nil, errors.New("the scan is slow. Wait some seconds and try again")

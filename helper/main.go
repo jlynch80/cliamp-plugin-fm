@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-const version = "0.8.0"
+const version = "0.9.0"
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:8697", "local address")

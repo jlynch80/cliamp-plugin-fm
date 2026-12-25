@@ -82,6 +82,23 @@ The helper keeps the last 30 minutes of the station. You can pause the radio and
 - The adapter stays in use during a pause, for a maximum of 30 minutes. A stop makes it free.
 - The sound is in a temporary file in `~/.cache/cliamp-fm`, with a maximum of 350 MB. Without sufficient disk space, the helper keeps 1 minute in memory.
 
+## Band display
+
+The plugin has a visualizer that shows the complete FM band. Press `Ctrl+V` and select **FM Radio**, or start with `cliamp --visualizer "FM Radio"`. Press `V` for the full screen.
+
+```text
+                         KFMT 94.5
+                             ▇▁                    ▂
+                  ▄          ██         ▁          █▄                    ▆
+         ▆        █▆         ██         █▃         ██       ▃            ██
+   ▁▁▂▁▁▃██▁▁▂▁▂▃▁██▂▂▂▂▁▂▁▂▁██▁▂▂▂▂▃▁▃▁██▂▂▂▁▃▁▁▁▃██▃▂▁▂▁▂▁█▅▂▃▁▁▂▂▃▂▂▁▂██▁▁▂▁▂▃▁▃
+    88      90      92     94      96      98      100     102     104     106
+```
+
+- The current station is yellow, your other stations are green, and the rest of the band is gray.
+- The levels come from the last scan, so scan one time first. The part from 0.15 MHz below to 0.6 MHz above the current station is live, because the adapter receives only this part during play.
+- A tall bar is a strong station. A new scan updates the complete band.
+
 ## Weather alerts
 
 **Warning: do not use this as your only source of alerts.** A weak signal, a closed cliamp or an adapter with other work stops it. Also use a weather radio or the alerts on your phone.

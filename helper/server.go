@@ -120,6 +120,14 @@ func (r *radio) handler(addr string) http.Handler {
 		reply(w, r.scanStatus())
 	})
 	mux.HandleFunc("GET /scan", func(w http.ResponseWriter, _ *http.Request) { reply(w, r.scanStatus()) })
+	mux.HandleFunc("GET /band", func(w http.ResponseWriter, _ *http.Request) {
+		levels, freq := r.liveBand()
+		out := map[string]any{"band": levels, "freq": ""}
+		if freq != 0 {
+			out["freq"] = freqName(freq)
+		}
+		reply(w, out)
+	})
 	mux.HandleFunc("GET /alerts", func(w http.ResponseWriter, q *http.Request) {
 		if v := q.URL.Query().Get("watch"); v != "" {
 			freq, err := parseFreq(v)

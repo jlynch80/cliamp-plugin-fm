@@ -138,6 +138,8 @@ type session struct {
 	width     int     // stereo width in percent
 	signal    float64 // in dB
 	same      *sameDecoder
+	bandUntil time.Time // somebody looks at the band
+	raw       []byte    // the newest samples for it
 }
 
 func (s *session) join() chan []byte {
@@ -199,6 +201,7 @@ func (s *session) run(first []byte) {
 		s.mu.Lock()
 		r.mode = s.stereo
 		s.mu.Unlock()
+		s.saveRaw(buf)
 		pcm, mpx := r.process(buf)
 		s.send(pcm)
 		s.mu.Lock()
@@ -241,6 +244,7 @@ type scanState struct {
 	Done     int       `json:"done"`
 	Total    int       `json:"total"`
 	Stations []station `json:"stations"`
+	Band     band      `json:"band"`
 	Error    string    `json:"error,omitempty"`
 }
 
@@ -378,7 +382,7 @@ func (r *radio) startScan() {
 	r.scan = scanState{Running: true, Total: (count + scanGroup - 1) / scanGroup}
 	r.mu.Unlock()
 	go func() {
-		found, err := r.scanBand()
+		found, levels, err := r.scanBand()
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		r.scan.Running, r.used = false, time.Now()
@@ -386,15 +390,16 @@ func (r *radio) startScan() {
 			r.scan.Error = err.Error()
 			return
 		}
-		r.scan.Stations = found
+		r.scan.Stations, r.scan.Band = found, levels
 	}()
 }
 
-func (r *radio) scanBand() ([]station, error) {
+func (r *radio) scanBand() ([]station, band, error) {
 	var (
 		wg    sync.WaitGroup
 		mu    sync.Mutex
 		all   []channel
+		out   = band{First: scanFirst - scanStep/2, Step: bandStep, Levels: make([]float64, (scanLast-scanFirst+scanStep)/bandStep)}
 		slots = make(chan struct{}, 2) // limit the CPU and memory use
 	)
 	defer wg.Wait()
@@ -404,7 +409,7 @@ func (r *radio) scanBand() ([]station, error) {
 		n := int(scanRate * (scanSettle + scanListen))
 		c, err := startCapture(centre*1000, scanRate, r.gain, n)
 		if err != nil {
-			return nil, err
+			return nil, out, err
 		}
 		iq := make([]byte, 2*n)
 		limit := time.AfterFunc(5*time.Second, func() { c.cmd.Process.Kill() })
@@ -413,12 +418,15 @@ func (r *radio) scanBand() ([]station, error) {
 		c.stop()
 		skip := 2 * int(scanRate*scanSettle)
 		if got < skip+scanRate/5 {
-			return nil, c.failure()
+			return nil, out, c.failure()
 		}
 		slots <- struct{}{}
 		wg.Go(func() {
 			defer func() { <-slots }()
 			x := iqToComplex(iq[skip : got&^1])
+			at := (low - scanFirst) / bandStep
+			part := out.Levels[at:min(len(out.Levels), at+scanGroup*scanStep/bandStep)] // no other capture uses it
+			copy(part, bandLevels(x, scanRate, centre, out.First+at*bandStep, len(part)))
 			for f := low; f < low+scanGroup*scanStep && f <= scanLast; f += scanStep {
 				ch := measure(x, f, centre)
 				mu.Lock()
@@ -431,7 +439,7 @@ func (r *radio) scanBand() ([]station, error) {
 		})
 	}
 	wg.Wait()
-	return pickStations(all), nil
+	return pickStations(all), out, nil
 }
 
 func measure(x []complex64, freq, centre int) channel {
